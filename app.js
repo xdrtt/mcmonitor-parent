@@ -295,6 +295,13 @@ async function start() {
 
     const row2 = el('div', 'row');
     row2.style.marginTop = '8px';
+    const mon = el('button', 'act', '모니터링');
+    mon.onclick = () => {
+      const on = !!(devices[id] && devices[id].auto);
+      if (on && !confirm(`${devices[id]?.device || '기기'}의 모니터링(녹화·소리 감지)을 끌까요? 최대 볼륨·배속 제한은 계속 작동해요.`)) return;
+      sendCommand(on ? 'monitor_off' : 'monitor_on', [id], on ? '모니터링 끄기' : '모니터링 켜기', devices[id]?.device);
+    };
+    refs.mon = mon;
     const home = el('button', 'act', '집에서 영상 보기');
     home.onclick = () => {
       const s = devices[id] || {};
@@ -302,7 +309,7 @@ async function start() {
       refs.msg.textContent = '열리지 않으면 같은 와이파이인지, 기기 화면이 켜져 있는지 확인해 주세요.';
       window.open(s.homeUrl, '_blank');
     };
-    row2.append(home);
+    row2.append(mon, home);
     c.append(row2, refs.msg);
     return { card: c, refs };
   }
@@ -336,7 +343,11 @@ async function start() {
         stat('배터리', s.battery >= 0 ? `${s.battery}%${s.charging ? ' ⚡' : ''}` : '-'),
         stat('쉬는 시간', br > 0 ? `${Math.floor(br / 60)}분 ${br % 60}초 남음` : '없음'),
         stat('소리 분류', s.sound || '-', true));
-      refs.yt.textContent = s.youtube ? `유튜브: ${s.youtube}` : '';
+      refs.yt.textContent = (s.youtube ? `유튜브: ${s.youtube}` : '')
+        + (!s.auto && s.autoConsent === false ? (s.youtube ? '\n' : '') + '⚠ 이 기기는 자동 동의가 안 돼서, 모니터링은 기기에서 직접 켜야 해요.' : '');
+      refs.yt.style.whiteSpace = 'pre-line';
+      refs.mon.textContent = s.auto ? '모니터링 끄기' : '모니터링 켜기';
+      refs.mon.className = s.auto ? 'act' : 'act primary';
     }
     // 목록에서 사라진 기기 카드 정리
     for (const id of Object.keys(cards)) if (!devices[id]) { cards[id].card.remove(); delete cards[id]; }
