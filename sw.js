@@ -3,9 +3,9 @@ self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 
 self.addEventListener('push', (event) => {
-  let data = { title: '마크 모니터', body: '새 알림이 있어요' };
+  let data = { title: '토닥', body: '새 알림이 있어요' };
   try { if (event.data) data = event.data.json(); } catch (e) {}
-  event.waitUntil(self.registration.showNotification(data.title || '마크 모니터', {
+  event.waitUntil(self.registration.showNotification(data.title || '토닥', {
     body: data.body || '',
     icon: 'icon-192.png',
     badge: 'icon-192.png',

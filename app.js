@@ -147,7 +147,7 @@ async function start() {
     for (const [key, label, type] of FIELDS) {
       if (GROUP[key]) {
         const g = el('div', '', GROUP[key]);
-        g.style.cssText = 'font-weight:600;font-size:13px;color:var(--green);margin:12px 0 2px;padding-top:8px;border-top:1px solid var(--line)';
+        g.style.cssText = 'font-weight:600;font-size:13px;color:var(--brand);margin:12px 0 2px;padding-top:8px;border-top:1px solid var(--line)';
         form.append(g);
       }
       const row = el('label');
@@ -179,8 +179,7 @@ async function start() {
     }
     const err = el('p', 'bad');
     err.style.margin = '6px 0';
-    const r = el('div', 'row');
-    r.style.marginTop = '8px';
+    const r = el('div', 'row savebar');
     const reload = el('button', 'act', '현재 값 불러오기');
     const saveOne = el('button', 'act primary', '이 기기에 저장');
     const saveAll = el('button', 'act', '모든 기기에 저장');
@@ -255,12 +254,18 @@ async function start() {
         b.style.margin = '8px 0 4px';
         b.onclick = () => sendCommand('update_now', [id], '지금 업데이트', devices[id]?.device);
         const f = buildSettingsForm(id);
-        c.append(title, upd, b, f.el);
-        sets[id] = Object.assign(f, { card: c, title, upd });
+        const got = el('div', 'muted');
+        got.style.marginTop = '6px';
+        c.append(title, upd, b, got, f.el);
+        sets[id] = Object.assign(f, { card: c, title, upd, got });
       }
       const st = sets[id];
       if (st.card.parentNode !== box) box.append(st.card);
       st.title.textContent = `${s.device || '기기'} 설정`;
+      st.got.textContent = s.settings
+        ? `아래 값은 아이 기기에서 받은 지금 설정이에요 · ${ago(Number(s.time || 0))} 받음` + (st.dirty ? ' · 고치는 중' : '')
+        : '아이 앱이 2.0 이전 버전이라 지금 설정을 받지 못했어요. 업데이트해 주세요.';
+      if (!st.dirty) st.fill(); // 고치는 중이 아니면 새로 받은 값으로 채움
       st.upd.textContent = `앱 버전 ${s.version || '-'} · 업데이트: ${s.update || '-'}`
         + (s.canInstall === false && !(s.update || '').includes('허용') ? ' · ⚠ 기기에서 \'알 수 없는 앱 설치\' 허용 필요' : '');
     }
@@ -322,7 +327,8 @@ async function start() {
       const fresh = Date.now() - t < 3 * 60000;
       refs.title.textContent = `${s.device || '기기'} 상태`;
       refs.state.className = 'big ' + (!fresh ? 'bad' : s.running ? 'ok' : 'warn');
-      refs.state.textContent = !fresh ? '연결 끊김' : s.running ? '● 녹화 중' : s.auto ? '◐ 대기 중 (화면 꺼짐 등)' : '○ 모니터링 꺼짐';
+      refs.state.textContent = !fresh ? '연결 끊김' : s.running ? '● 녹화 중' : s.auto ? '◐ 대기 중 (화면 꺼짐 등)'
+        : s.guard ? '○ 모니터링 꺼짐 · 보호 기능 작동 중' : '○ 모니터링 꺼짐';
       refs.line.textContent = `마지막 소식 ${ago(t)} · 앱 버전 ${s.version || '-'}`;
       const br = Number(s.breakRemainingSec || 0);
       refs.grid.replaceChildren(

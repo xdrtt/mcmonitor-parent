@@ -3,18 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#3e7d3a">
+<meta name="theme-color" content="#185FA5">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="마크 부모">
+<meta name="apple-mobile-web-app-title" content="토닥 보호자">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
-<title>마크 모니터 부모</title>
+<title>토닥 보호자</title>
 <style>
-  :root { --bg:#f6f6f4; --card:#fff; --line:#e3e3e0; --text:#1f1f1d; --muted:#6b6b66; --green:#3e7d3a; --red:#b3261e; --amber:#8a5a00; --blue:#185fa5; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#161615; --card:#1f1f1e; --line:#33332f; --text:#ececea; --muted:#a3a39d; --green:#7cc576; --red:#f28b82; --amber:#f2c46d; --blue:#8ab4f8; } }
+  :root { --brand:#185FA5; --bg:#f6f6f4; --card:#fff; --line:#e3e3e0; --text:#1f1f1d; --muted:#6b6b66; --green:#3e7d3a; --red:#b3261e; --amber:#8a5a00; --blue:#185fa5; }
+  @media (prefers-color-scheme: dark) { :root { --brand:#2f6db0; --bg:#161615; --card:#1f1f1e; --line:#33332f; --text:#ececea; --muted:#a3a39d; --green:#7cc576; --red:#f28b82; --amber:#f2c46d; --blue:#8ab4f8; } }
   * { box-sizing:border-box; }
   body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif; background:var(--bg); color:var(--text); font-size:15px; line-height:1.5; }
-  header { position:sticky; top:0; z-index:5; background:var(--green); color:#fff; padding:calc(env(safe-area-inset-top) + 12px) 16px 12px; display:flex; align-items:center; justify-content:space-between; }
+  header { position:sticky; top:0; z-index:5; background:var(--brand); color:#fff; padding:calc(env(safe-area-inset-top) + 12px) 16px 12px; display:flex; align-items:center; justify-content:space-between; }
   header h1 { font-size:18px; margin:0; font-weight:600; }
   header button { background:transparent; color:#fff; border:1px solid rgba(255,255,255,.5); border-radius:8px; padding:4px 10px; font-size:13px; }
   main { padding:12px 12px calc(env(safe-area-inset-bottom) + 24px); max-width:640px; margin:0 auto; }
@@ -27,7 +27,7 @@
   .stat { background:var(--bg); border-radius:10px; padding:8px 10px; }
   .stat b { display:block; font-size:18px; }
   button.act { flex:1 1 0; min-width:0; padding:12px 8px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--text); font-size:14px; }
-  button.primary { background:var(--green); color:#fff; border-color:var(--green); }
+  button.primary { background:var(--brand); color:#fff; border-color:var(--brand); }
   input { width:100%; padding:12px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--text); font-size:16px; margin-bottom:8px; }
   .ok { color:var(--green); } .bad { color:var(--red); } .warn { color:var(--amber); }
   .ev { border-top:1px solid var(--line); padding:10px 0; }
@@ -37,7 +37,7 @@
   .thumbs img { height:90px; border-radius:6px; cursor:zoom-in; }
   .seg { display:flex; gap:6px; margin-bottom:8px; }
   .seg button { flex:1; padding:6px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--text); }
-  .seg button.on { background:var(--green); color:#fff; border-color:var(--green); }
+  .seg button.on { background:var(--brand); color:#fff; border-color:var(--brand); }
   table { width:100%; border-collapse:collapse; font-size:13px; }
   td, th { padding:5px 4px; border-bottom:1px solid var(--line); text-align:left; }
   td.n, th.n { text-align:right; white-space:nowrap; }
@@ -47,14 +47,15 @@
   .hidden { display:none !important; }
   nav { position:sticky; top:calc(env(safe-area-inset-top) + 48px); z-index:4; display:flex; gap:6px; padding:8px 12px; background:var(--bg); border-bottom:1px solid var(--line); }
   nav button { flex:1; padding:9px 4px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--text); font-size:15px; }
-  nav button.on { background:var(--green); color:#fff; border-color:var(--green); font-weight:600; }
+  nav button.on { background:var(--brand); color:#fff; border-color:var(--brand); font-weight:600; }
   details summary { cursor:pointer; font-weight:600; padding:6px 0; }
+  .savebar { position:sticky; bottom:0; z-index:3; background:var(--card); padding:10px 0 calc(env(safe-area-inset-bottom) + 6px); margin-top:8px; border-top:1px solid var(--line); }
   select { background:var(--bg); color:var(--text); border:1px solid var(--line); font-size:15px; }
   .dev { display:inline-block; font-size:11px; padding:1px 6px; border-radius:6px; background:var(--bg); border:1px solid var(--line); margin-right:4px; }
 </style>
 </head>
 <body>
-<header><h1>마크 모니터 부모</h1></header>
+<header><h1>토닥 보호자</h1></header>
 <nav id="tabs" class="hidden">
   <button data-tab="home" class="on">홈</button><button data-tab="records">기록</button><button data-tab="report">리포트</button><button data-tab="settings">설정</button>
 </nav>
