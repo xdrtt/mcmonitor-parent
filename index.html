@@ -45,13 +45,19 @@
   #zoom { position:fixed; inset:0; background:rgba(0,0,0,.85); display:none; align-items:center; justify-content:center; z-index:30; }
   #zoom img { max-width:96%; max-height:90%; border-radius:8px; }
   .hidden { display:none !important; }
+  nav { position:sticky; top:calc(env(safe-area-inset-top) + 48px); z-index:4; display:flex; gap:6px; padding:8px 12px; background:var(--bg); border-bottom:1px solid var(--line); }
+  nav button { flex:1; padding:9px 4px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--text); font-size:15px; }
+  nav button.on { background:var(--green); color:#fff; border-color:var(--green); font-weight:600; }
   details summary { cursor:pointer; font-weight:600; padding:6px 0; }
   select { background:var(--bg); color:var(--text); border:1px solid var(--line); font-size:15px; }
   .dev { display:inline-block; font-size:11px; padding:1px 6px; border-radius:6px; background:var(--bg); border:1px solid var(--line); margin-right:4px; }
 </style>
 </head>
 <body>
-<header><h1>마크 모니터 부모</h1><button id="logout" class="hidden">로그아웃</button></header>
+<header><h1>마크 모니터 부모</h1></header>
+<nav id="tabs" class="hidden">
+  <button data-tab="home" class="on">홈</button><button data-tab="records">기록</button><button data-tab="report">리포트</button><button data-tab="settings">설정</button>
+</nav>
 <main>
   <section id="setup" class="card hidden">
     <h2>설정이 아직 안 됐어요</h2>
@@ -68,48 +74,64 @@
   </section>
 
   <div id="app" class="hidden">
-    <div id="devices"><section class="card"><p class="muted">기기 정보를 불러오는 중…</p></section></div>
+    <div data-panel="home">
+      <div id="devices"><section class="card"><p class="muted">기기 정보를 불러오는 중…</p></section></div>
+      <section class="card" id="allCard">
+        <h2>모든 기기 한 번에</h2>
+        <div class="row">
+          <button class="act" data-all="volume_reset">볼륨 원래대로</button>
+          <button class="act" data-all="break_start">쉬는 시간 5분</button>
+          <button class="act" data-all="break_end">쉬는 시간 풀기</button>
+        </div>
+        <p class="muted" style="margin:8px 0 0">폰과 태블릿에 같이 보내요. 20초 안에 적용돼요.</p>
+      </section>
+    </div>
 
-    <section class="card" id="allCard">
-      <h2>모든 기기 한 번에</h2>
-      <div class="row">
-        <button class="act" data-all="volume_reset">볼륨 원래대로</button>
-        <button class="act" data-all="break_start">쉬는 시간 5분</button>
-        <button class="act" data-all="break_end">쉬는 시간 풀기</button>
-      </div>
-      <p class="muted" style="margin:8px 0 0">폰과 태블릿에 같이 보내요. 20초 안에 적용돼요.</p>
-    </section>
+    <div data-panel="records" class="hidden">
+      <section class="card">
+        <h2>최근 기록</h2>
+        <div class="seg" id="devSegRec"></div>
+        <div id="events"><p class="muted">불러오는 중…</p></div>
+      </section>
+    </div>
 
-    <section class="card">
-      <h2>자동 업데이트</h2>
-      <p class="muted" style="margin-top:0">아이 기기가 새 버전을 받으려면 GitHub 읽기 전용 토큰이 필요해요. 한 번만 넣으면 돼요.</p>
-      <input id="tokenInput" type="password" placeholder="github_pat_로 시작하는 토큰" autocomplete="off">
-      <p id="tokenMsg" style="margin:0 0 8px"></p>
-      <div class="row">
-        <button id="tokenBtn" class="act primary">토큰 저장</button>
-        <button id="updAllBtn" class="act">모든 기기 지금 업데이트</button>
-      </div>
-    </section>
+    <div data-panel="report" class="hidden">
+      <section class="card">
+        <h2>리포트</h2>
+        <div class="seg"><button data-days="1" class="on">오늘</button><button data-days="7">최근 7일</button></div>
+        <div class="seg" id="devSeg"></div>
+        <div class="grid" id="sumGrid"></div>
+        <h2 style="margin-top:12px">앱별</h2>
+        <table><thead><tr><th>앱</th><th class="n">소리 지름·울음</th><th class="n">웃음</th></tr></thead><tbody id="appTable"></tbody></table>
+      </section>
+    </div>
 
-    <section class="card">
-      <h2>알림</h2>
-      <p id="pushMsg" class="muted" style="margin-top:0">이 폰에서 알림을 받으려면 켜 주세요.</p>
-      <button id="pushBtn" class="act primary" style="width:100%">이 폰에서 알림 켜기</button>
-    </section>
+    <div data-panel="settings" class="hidden">
+      <div id="settingsBox"></div>
 
-    <section class="card">
-      <h2>리포트</h2>
-      <div class="seg"><button data-days="1" class="on">오늘</button><button data-days="7">최근 7일</button></div>
-      <div class="seg" id="devSeg"></div>
-      <div class="grid" id="sumGrid"></div>
-      <h2 style="margin-top:12px">앱별</h2>
-      <table><thead><tr><th>앱</th><th class="n">소리 지름·울음</th><th class="n">웃음</th></tr></thead><tbody id="appTable"></tbody></table>
-    </section>
+      <section class="card">
+        <h2>자동 업데이트</h2>
+        <p class="muted" style="margin-top:0">아이 기기가 새 버전을 받으려면 GitHub 읽기 전용 토큰이 필요해요. 한 번만 넣으면 돼요.</p>
+        <input id="tokenInput" type="password" placeholder="github_pat_로 시작하는 토큰" autocomplete="off">
+        <p id="tokenMsg" style="margin:0 0 8px"></p>
+        <div class="row">
+          <button id="tokenBtn" class="act primary">토큰 저장</button>
+          <button id="updAllBtn" class="act">모든 기기 지금 업데이트</button>
+        </div>
+      </section>
 
-    <section class="card">
-      <h2>최근 기록</h2>
-      <div id="events"><p class="muted">불러오는 중…</p></div>
-    </section>
+      <section class="card">
+        <h2>알림</h2>
+        <p id="pushMsg" class="muted" style="margin-top:0">이 폰에서 알림을 받으려면 켜 주세요.</p>
+        <button id="pushBtn" class="act primary" style="width:100%">이 폰에서 알림 켜기</button>
+      </section>
+
+      <section class="card">
+        <h2>계정</h2>
+        <p id="who" class="muted" style="margin-top:0"></p>
+        <button id="logout" class="act" style="width:100%">로그아웃</button>
+      </section>
+    </div>
   </div>
 </main>
 <div id="toast"></div>

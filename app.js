@@ -48,20 +48,32 @@ async function start() {
     }
   };
   $('pw').addEventListener('input', () => ($('loginErr').textContent = ''));
-  $('logout').onclick = () => authMod.signOut(auth);
+  $('logout').onclick = () => { if (confirm('로그아웃할까요?')) authMod.signOut(auth); };
+
+  // ---------- 탭 ----------
+  document.querySelectorAll('#tabs button').forEach((b) => {
+    b.onclick = () => {
+      document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('on', x === b));
+      document.querySelectorAll('[data-panel]').forEach((p) => show(p, p.dataset.panel === b.dataset.tab));
+      window.scrollTo(0, 0);
+      if (b.dataset.tab === 'settings') for (const id of Object.keys(sets)) if (!sets[id].dirty) sets[id].fill();
+    };
+  });
 
   authMod.onAuthStateChanged(auth, (user) => {
     unsub.forEach((u) => u());
     unsub = [];
     show($('login'), !user);
     show($('app'), !!user);
-    show($('logout'), !!user);
+    show($('tabs'), !!user);
+    if (user) $('who').textContent = `${user.email}(으)로 로그인했어요.`;
     if (!user) return;
 
     unsub.push(fs.onSnapshot(fs.collection(db, `${fam}/status`), (snap) => {
       devices = {};
       snap.forEach((d) => { if (d.data().deviceId) devices[d.id] = d.data(); });
       renderDevices();
+      renderSettings();
       renderDevSeg();
     }));
     const q = fs.query(fs.collection(db, `${fam}/events`), fs.orderBy('time', 'desc'), fs.limit(400));
@@ -128,13 +140,16 @@ async function start() {
   ];
 
   function buildSettingsForm(id) {
-    const det = el('details');
-    det.style.marginTop = '10px';
-    det.append(el('summary', '', '⚙ 설정 바꾸기'));
     const form = el('div');
-    form.style.marginTop = '8px';
+    form.style.marginTop = '4px';
     const inputs = {};
+    const GROUP = { threshold: '감지 · 녹화', volEnabled: '볼륨 줄이기', hint: '안내 · 진정 도우미', soundApply: '소리 분류', speedEnabled: '유튜브', autoUpdate: '기기' };
     for (const [key, label, type] of FIELDS) {
+      if (GROUP[key]) {
+        const g = el('div', '', GROUP[key]);
+        g.style.cssText = 'font-weight:600;font-size:13px;color:var(--green);margin:12px 0 2px;padding-top:8px;border-top:1px solid var(--line)';
+        form.append(g);
+      }
       const row = el('label');
       row.style.display = 'flex';
       row.style.alignItems = 'center';
@@ -171,7 +186,7 @@ async function start() {
     const saveAll = el('button', 'act', '모든 기기에 저장');
     r.append(reload, saveOne, saveAll);
     form.append(err, r, el('p', 'muted', '저장하면 20초 안에 아이 기기에 적용돼요.'));
-    det.append(form);
+    const api = { el: form, dirty: false, fill: null };
 
     const fill = () => {
       let cur = {};
@@ -183,7 +198,9 @@ async function start() {
         else inp.value = cur[key] ?? '';
       }
       err.textContent = '';
+      api.dirty = false;
     };
+    api.fill = fill;
     const collect = () => {
       const out = {};
       for (const [key, [inp, type]] of Object.entries(inputs)) {
@@ -202,19 +219,52 @@ async function start() {
       }
       return out;
     };
-    for (const [inp] of Object.values(inputs)) inp.addEventListener('input', () => (err.textContent = ''));
+    for (const [inp] of Object.values(inputs)) {
+      inp.addEventListener('input', () => { err.textContent = ''; api.dirty = true; });
+      inp.addEventListener('change', () => { api.dirty = true; });
+    }
     reload.onclick = fill;
     saveOne.onclick = async () => {
       const v = collect(); if (!v) return;
       await sendCommand('settings', [id], '설정 저장', devices[id]?.device, JSON.stringify(v));
+      api.dirty = false;
     };
     saveAll.onclick = async () => {
       const v = collect(); if (!v) return;
       delete v.deviceName; // 기기 이름은 기기마다 달라야 함
       await sendCommand('settings', Object.keys(devices), '설정 저장', '모든 기기', JSON.stringify(v));
+      api.dirty = false;
     };
-    det.addEventListener('toggle', () => { if (det.open) fill(); });
-    return det;
+    fill();
+    return api;
+  }
+
+  // 설정 탭: 기기마다 카드 하나 (업데이트 상태 + 설정 폼)
+  const sets = {};
+  function renderSettings() {
+    const box = $('settingsBox');
+    const list = sortedDevices();
+    if (!list.length) { box.replaceChildren(); return; }
+    for (const [id, s] of list) {
+      if (!sets[id]) {
+        const c = el('section', 'card');
+        const title = el('h2');
+        const upd = el('div', 'muted');
+        const b = el('button', 'act', '지금 업데이트');
+        b.style.width = '100%';
+        b.style.margin = '8px 0 4px';
+        b.onclick = () => sendCommand('update_now', [id], '지금 업데이트', devices[id]?.device);
+        const f = buildSettingsForm(id);
+        c.append(title, upd, b, f.el);
+        sets[id] = Object.assign(f, { card: c, title, upd });
+      }
+      const st = sets[id];
+      if (st.card.parentNode !== box) box.append(st.card);
+      st.title.textContent = `${s.device || '기기'} 설정`;
+      st.upd.textContent = `앱 버전 ${s.version || '-'} · 업데이트: ${s.update || '-'}`
+        + (s.canInstall === false && !(s.update || '').includes('허용') ? ' · ⚠ 기기에서 \'알 수 없는 앱 설치\' 허용 필요' : '');
+    }
+    for (const id of Object.keys(sets)) if (!devices[id]) { sets[id].card.remove(); delete sets[id]; }
   }
 
   function makeCard(id) {
@@ -227,7 +277,7 @@ async function start() {
     refs.yt.style.marginTop = '8px';
     refs.upd.style.marginTop = '4px';
     refs.msg.style.margin = '6px 0 0';
-    c.append(refs.title, refs.state, refs.line, refs.grid, refs.yt, refs.upd);
+    c.append(refs.title, refs.state, refs.line, refs.grid, refs.yt);
 
     const row = el('div', 'row');
     row.style.marginTop = '10px';
@@ -247,10 +297,8 @@ async function start() {
       refs.msg.textContent = '열리지 않으면 같은 와이파이인지, 기기 화면이 켜져 있는지 확인해 주세요.';
       window.open(s.homeUrl, '_blank');
     };
-    const upd = el('button', 'act', '지금 업데이트');
-    upd.onclick = () => sendCommand('update_now', [id], '지금 업데이트', devices[id]?.device);
-    row2.append(home, upd);
-    c.append(row2, refs.msg, buildSettingsForm(id));
+    row2.append(home);
+    c.append(row2, refs.msg);
     return { card: c, refs };
   }
 
@@ -283,7 +331,6 @@ async function start() {
         stat('쉬는 시간', br > 0 ? `${Math.floor(br / 60)}분 ${br % 60}초 남음` : '없음'),
         stat('소리 분류', s.sound || '-', true));
       refs.yt.textContent = s.youtube ? `유튜브: ${s.youtube}` : '';
-      refs.upd.textContent = `업데이트: ${s.update || '-'}` + (s.canInstall === false && !(s.update || '').includes('허용') ? ' · ⚠ 기기에서 \'알 수 없는 앱 설치\' 허용 필요' : '');
     }
     // 목록에서 사라진 기기 카드 정리
     for (const id of Object.keys(cards)) if (!devices[id]) { cards[id].card.remove(); delete cards[id]; }
@@ -433,25 +480,27 @@ async function start() {
   $('zoom').onclick = () => ($('zoom').style.display = 'none');
 
   // ---------- 리포트 ----------
-  document.querySelectorAll('.seg button').forEach((b) => {
+  document.querySelectorAll('.seg button[data-days]').forEach((b) => {
     b.onclick = () => {
-      document.querySelectorAll('.seg button').forEach((x) => x.classList.toggle('on', x === b));
+      document.querySelectorAll('.seg button[data-days]').forEach((x) => x.classList.toggle('on', x === b));
       days = Number(b.dataset.days);
       renderReport();
     };
   });
 
   function renderDevSeg() {
-    const seg = $('devSeg');
-    seg.innerHTML = '';
     const list = sortedDevices();
-    show(seg, list.length > 1);
     const opts = [['all', '전체 기기'], ...list.map(([id, s]) => [id, s.device || id])];
     if (!opts.some(([id]) => id === devFilter)) devFilter = 'all';
-    for (const [id, name] of opts) {
-      const b = el('button', id === devFilter ? 'on' : '', name);
-      b.onclick = () => { devFilter = id; renderDevSeg(); renderReport(); renderEvents(); };
-      seg.append(b);
+    for (const segId of ['devSeg', 'devSegRec']) {
+      const seg = $(segId);
+      seg.innerHTML = '';
+      show(seg, list.length > 1);
+      for (const [id, name] of opts) {
+        const b = el('button', id === devFilter ? 'on' : '', name);
+        b.onclick = () => { devFilter = id; renderDevSeg(); renderReport(); renderEvents(); };
+        seg.append(b);
+      }
     }
   }
 
