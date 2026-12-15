@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#3e7d3a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="마크 부모">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>마크 모니터 부모</title>
+<style>
+  :root { --bg:#f6f6f4; --card:#fff; --line:#e3e3e0; --text:#1f1f1d; --muted:#6b6b66; --green:#3e7d3a; --red:#b3261e; --amber:#8a5a00; --blue:#185fa5; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161615; --card:#1f1f1e; --line:#33332f; --text:#ececea; --muted:#a3a39d; --green:#7cc576; --red:#f28b82; --amber:#f2c46d; --blue:#8ab4f8; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif; background:var(--bg); color:var(--text); font-size:15px; line-height:1.5; }
+  header { position:sticky; top:0; z-index:5; background:var(--green); color:#fff; padding:calc(env(safe-area-inset-top) + 12px) 16px 12px; display:flex; align-items:center; justify-content:space-between; }
+  header h1 { font-size:18px; margin:0; font-weight:600; }
+  header button { background:transparent; color:#fff; border:1px solid rgba(255,255,255,.5); border-radius:8px; padding:4px 10px; font-size:13px; }
+  main { padding:12px 12px calc(env(safe-area-inset-bottom) + 24px); max-width:640px; margin:0 auto; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:12px; }
+  .card h2 { font-size:15px; margin:0 0 8px; font-weight:600; }
+  .muted { color:var(--muted); font-size:13px; }
+  .big { font-size:20px; font-weight:600; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; }
+  .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .stat { background:var(--bg); border-radius:10px; padding:8px 10px; }
+  .stat b { display:block; font-size:18px; }
+  button.act { flex:1 1 0; min-width:0; padding:12px 8px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--text); font-size:14px; }
+  button.primary { background:var(--green); color:#fff; border-color:var(--green); }
+  input { width:100%; padding:12px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--text); font-size:16px; margin-bottom:8px; }
+  .ok { color:var(--green); } .bad { color:var(--red); } .warn { color:var(--amber); }
+  .ev { border-top:1px solid var(--line); padding:10px 0; }
+  .ev:first-child { border-top:none; }
+  .ev .t { font-size:12px; color:var(--muted); }
+  .thumbs { display:flex; gap:6px; margin-top:6px; overflow-x:auto; }
+  .thumbs img { height:90px; border-radius:6px; cursor:zoom-in; }
+  .seg { display:flex; gap:6px; margin-bottom:8px; }
+  .seg button { flex:1; padding:6px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--text); }
+  .seg button.on { background:var(--green); color:#fff; border-color:var(--green); }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  td, th { padding:5px 4px; border-bottom:1px solid var(--line); text-align:left; }
+  td.n, th.n { text-align:right; white-space:nowrap; }
+  #toast { position:fixed; left:50%; bottom:calc(env(safe-area-inset-bottom) + 20px); transform:translateX(-50%); background:#2c2c2c; color:#fff; padding:10px 14px; border-radius:10px; font-size:14px; display:none; z-index:20; max-width:90%; }
+  #zoom { position:fixed; inset:0; background:rgba(0,0,0,.85); display:none; align-items:center; justify-content:center; z-index:30; }
+  #zoom img { max-width:96%; max-height:90%; border-radius:8px; }
+  .hidden { display:none !important; }
+  .dev { display:inline-block; font-size:11px; padding:1px 6px; border-radius:6px; background:var(--bg); border:1px solid var(--line); margin-right:4px; }
+</style>
+</head>
+<body>
+<header><h1>마크 모니터 부모</h1><button id="logout" class="hidden">로그아웃</button></header>
+<main>
+  <section id="setup" class="card hidden">
+    <h2>설정이 아직 안 됐어요</h2>
+    <p class="muted">Firebase 설정값이 들어간 뒤에 사용할 수 있어요.</p>
+  </section>
+
+  <section id="login" class="card hidden">
+    <h2>로그인</h2>
+    <p class="muted">Firebase에서 만든 부모님 계정으로 로그인하세요.</p>
+    <input id="email" type="email" placeholder="이메일" autocomplete="username">
+    <input id="pw" type="password" placeholder="비밀번호" autocomplete="current-password">
+    <p id="loginErr" class="bad" style="margin:0 0 8px"></p>
+    <button id="loginBtn" class="act primary" style="width:100%">로그인</button>
+  </section>
+
+  <div id="app" class="hidden">
+    <div id="devices"><section class="card"><p class="muted">기기 정보를 불러오는 중…</p></section></div>
+
+    <section class="card" id="allCard">
+      <h2>모든 기기 한 번에</h2>
+      <div class="row">
+        <button class="act" data-all="volume_reset">볼륨 원래대로</button>
+        <button class="act" data-all="break_start">쉬는 시간 5분</button>
+        <button class="act" data-all="break_end">쉬는 시간 풀기</button>
+      </div>
+      <p class="muted" style="margin:8px 0 0">폰과 태블릿에 같이 보내요. 20초 안에 적용돼요.</p>
+    </section>
+
+    <section class="card">
+      <h2>알림</h2>
+      <p id="pushMsg" class="muted" style="margin-top:0">이 폰에서 알림을 받으려면 켜 주세요.</p>
+      <button id="pushBtn" class="act primary" style="width:100%">이 폰에서 알림 켜기</button>
+    </section>
+
+    <section class="card">
+      <h2>리포트</h2>
+      <div class="seg"><button data-days="1" class="on">오늘</button><button data-days="7">최근 7일</button></div>
+      <div class="seg" id="devSeg"></div>
+      <div class="grid" id="sumGrid"></div>
+      <h2 style="margin-top:12px">앱별</h2>
+      <table><thead><tr><th>앱</th><th class="n">소리 지름·울음</th><th class="n">웃음</th></tr></thead><tbody id="appTable"></tbody></table>
+    </section>
+
+    <section class="card">
+      <h2>최근 기록</h2>
+      <div id="events"><p class="muted">불러오는 중…</p></div>
+    </section>
+  </div>
+</main>
+<div id="toast"></div>
+<div id="zoom"><img alt="확대한 화면 사진"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
