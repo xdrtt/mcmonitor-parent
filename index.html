@@ -45,6 +45,8 @@
   #zoom { position:fixed; inset:0; background:rgba(0,0,0,.85); display:none; align-items:center; justify-content:center; z-index:30; }
   #zoom img { max-width:96%; max-height:90%; border-radius:8px; }
   .hidden { display:none !important; }
+  details summary { cursor:pointer; font-weight:600; padding:6px 0; }
+  select { background:var(--bg); color:var(--text); border:1px solid var(--line); font-size:15px; }
   .dev { display:inline-block; font-size:11px; padding:1px 6px; border-radius:6px; background:var(--bg); border:1px solid var(--line); margin-right:4px; }
 </style>
 </head>
@@ -76,6 +78,17 @@
         <button class="act" data-all="break_end">쉬는 시간 풀기</button>
       </div>
       <p class="muted" style="margin:8px 0 0">폰과 태블릿에 같이 보내요. 20초 안에 적용돼요.</p>
+    </section>
+
+    <section class="card">
+      <h2>자동 업데이트</h2>
+      <p class="muted" style="margin-top:0">아이 기기가 새 버전을 받으려면 GitHub 읽기 전용 토큰이 필요해요. 한 번만 넣으면 돼요.</p>
+      <input id="tokenInput" type="password" placeholder="github_pat_로 시작하는 토큰" autocomplete="off">
+      <p id="tokenMsg" style="margin:0 0 8px"></p>
+      <div class="row">
+        <button id="tokenBtn" class="act primary">토큰 저장</button>
+        <button id="updAllBtn" class="act">모든 기기 지금 업데이트</button>
+      </div>
     </section>
 
     <section class="card">

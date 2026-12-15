@@ -102,75 +102,224 @@ async function start() {
     return d;
   }
 
+  // 기기 카드는 한 번 만들고, 상태 부분만 고친다 (설정을 고치는 중에 지워지지 않게)
+  const cards = {};
+
+  const FIELDS = [
+    ['threshold', '감지 기준 (5~100, 높을수록 덜 민감)', 'num'],
+    ['hq', '고화질 녹화 (배터리 더 씀)', 'bool'],
+    ['volEnabled', '소리 지르면 볼륨 줄이기', 'bool'],
+    ['volStart', '첫 번째 볼륨 (%)', 'num'],
+    ['volStep', '한 번마다 줄일 양 (%)', 'num'],
+    ['volMin', '가장 낮은 볼륨 (%)', 'num'],
+    ['volQuiet', '몇 분 조용하면 되돌리기 시작', 'num'],
+    ['volBaseMax', '평소 최대 볼륨 (%, 100=제한 없음)', 'num'],
+    ['hint', '🤫 안내 보여주기', 'bool'],
+    ['ivEnabled', '진정 도우미 (좋아하는 영상·쉬는 시간)', 'bool'],
+    ['ivWindow', '진정 도우미: 몇 분 안에', 'num'],
+    ['ivCount', '진정 도우미: 몇 번 소리 지르면', 'num'],
+    ['ivBreak', '쉬는 시간 (분, 0=안 씀)', 'num'],
+    ['soundApply', '소리 분류 적용 (소리 지름·울음만 셈)', 'bool'],
+    ['speedEnabled', '유튜브 배속 제한', 'bool'],
+    ['speedMax', '허용 최대 속도', 'speed'],
+    ['autoUpdate', '자동 업데이트', 'bool'],
+    ['deviceName', '기기 이름', 'text'],
+    ['pin', '보호자 비밀번호 바꾸기 (숫자 4자리 이상, 비우면 그대로)', 'pin']
+  ];
+
+  function buildSettingsForm(id) {
+    const det = el('details');
+    det.style.marginTop = '10px';
+    det.append(el('summary', '', '⚙ 설정 바꾸기'));
+    const form = el('div');
+    form.style.marginTop = '8px';
+    const inputs = {};
+    for (const [key, label, type] of FIELDS) {
+      const row = el('label');
+      row.style.display = 'flex';
+      row.style.alignItems = 'center';
+      row.style.justifyContent = 'space-between';
+      row.style.gap = '8px';
+      row.style.padding = '4px 0';
+      row.append(el('span', '', label));
+      let inp;
+      if (type === 'bool') {
+        inp = el('input'); inp.type = 'checkbox'; inp.style.width = '22px'; inp.style.height = '22px'; inp.style.margin = '0';
+      } else if (type === 'speed') {
+        inp = el('select');
+        for (const v of ['1', '1.25', '1.5']) { const o = el('option', '', `${v}배`); o.value = v; inp.append(o); }
+        inp.style.padding = '8px'; inp.style.borderRadius = '8px';
+      } else {
+        inp = el('input');
+        inp.type = type === 'num' ? 'number' : type === 'pin' ? 'password' : 'text';
+        if (type === 'pin') inp.inputMode = 'numeric';
+        if (type === 'pin') inp.placeholder = '바꿀 때만';
+        inp.style.width = type === 'text' ? '120px' : '90px';
+        inp.style.margin = '0';
+        inp.style.padding = '8px';
+      }
+      inputs[key] = [inp, type];
+      row.append(inp);
+      form.append(row);
+    }
+    const err = el('p', 'bad');
+    err.style.margin = '6px 0';
+    const r = el('div', 'row');
+    r.style.marginTop = '8px';
+    const reload = el('button', 'act', '현재 값 불러오기');
+    const saveOne = el('button', 'act primary', '이 기기에 저장');
+    const saveAll = el('button', 'act', '모든 기기에 저장');
+    r.append(reload, saveOne, saveAll);
+    form.append(err, r, el('p', 'muted', '저장하면 20초 안에 아이 기기에 적용돼요.'));
+    det.append(form);
+
+    const fill = () => {
+      let cur = {};
+      try { cur = JSON.parse((devices[id] && devices[id].settings) || '{}'); } catch (e) {}
+      for (const [key, [inp, type]] of Object.entries(inputs)) {
+        if (type === 'bool') inp.checked = !!cur[key];
+        else if (type === 'speed') inp.value = String(cur[key] ?? 1).replace(/\.0$/, '');
+        else if (type === 'pin') inp.value = '';
+        else inp.value = cur[key] ?? '';
+      }
+      err.textContent = '';
+    };
+    const collect = () => {
+      const out = {};
+      for (const [key, [inp, type]] of Object.entries(inputs)) {
+        if (type === 'bool') out[key] = inp.checked;
+        else if (type === 'speed') out[key] = Number(inp.value);
+        else if (type === 'num') {
+          const v = Number(inp.value);
+          if (inp.value === '' || !Number.isFinite(v)) { err.textContent = '숫자 칸을 비울 수 없어요.'; return null; }
+          out[key] = Math.round(v);
+        } else if (type === 'pin') {
+          if (inp.value !== '') {
+            if (!/^\d{4,}$/.test(inp.value)) { err.textContent = '비밀번호는 숫자 4자리 이상이에요.'; return null; }
+            out.pin = inp.value;
+          }
+        } else if (inp.value.trim()) out[key] = inp.value.trim();
+      }
+      return out;
+    };
+    for (const [inp] of Object.values(inputs)) inp.addEventListener('input', () => (err.textContent = ''));
+    reload.onclick = fill;
+    saveOne.onclick = async () => {
+      const v = collect(); if (!v) return;
+      await sendCommand('settings', [id], '설정 저장', devices[id]?.device, JSON.stringify(v));
+    };
+    saveAll.onclick = async () => {
+      const v = collect(); if (!v) return;
+      delete v.deviceName; // 기기 이름은 기기마다 달라야 함
+      await sendCommand('settings', Object.keys(devices), '설정 저장', '모든 기기', JSON.stringify(v));
+    };
+    det.addEventListener('toggle', () => { if (det.open) fill(); });
+    return det;
+  }
+
+  function makeCard(id) {
+    const c = el('section', 'card');
+    const refs = {
+      title: el('h2'), state: el('div', 'big'), line: el('div', 'muted'),
+      grid: el('div', 'grid'), yt: el('div', 'muted'), upd: el('div', 'muted'), msg: el('p', 'muted')
+    };
+    refs.grid.style.marginTop = '10px';
+    refs.yt.style.marginTop = '8px';
+    refs.upd.style.marginTop = '4px';
+    refs.msg.style.margin = '6px 0 0';
+    c.append(refs.title, refs.state, refs.line, refs.grid, refs.yt, refs.upd);
+
+    const row = el('div', 'row');
+    row.style.marginTop = '10px';
+    for (const [type, label] of [['volume_reset', '볼륨 원래대로'], ['break_start', '쉬는 시간 5분'], ['break_end', '쉬는 시간 풀기']]) {
+      const b = el('button', 'act', label);
+      b.onclick = () => sendCommand(type, [id], label, devices[id]?.device);
+      row.append(b);
+    }
+    c.append(row);
+
+    const row2 = el('div', 'row');
+    row2.style.marginTop = '8px';
+    const home = el('button', 'act', '집에서 영상 보기');
+    home.onclick = () => {
+      const s = devices[id] || {};
+      if (!s.homeUrl) { refs.msg.textContent = `${s.device || '기기'}이(가) 와이파이에 연결돼 있지 않아요.`; return; }
+      refs.msg.textContent = '열리지 않으면 같은 와이파이인지, 기기 화면이 켜져 있는지 확인해 주세요.';
+      window.open(s.homeUrl, '_blank');
+    };
+    const upd = el('button', 'act', '지금 업데이트');
+    upd.onclick = () => sendCommand('update_now', [id], '지금 업데이트', devices[id]?.device);
+    row2.append(home, upd);
+    c.append(row2, refs.msg, buildSettingsForm(id));
+    return { card: c, refs };
+  }
+
   function renderDevices() {
     const box = $('devices');
-    box.innerHTML = '';
     const list = sortedDevices();
     show($('allCard'), list.length > 1);
     if (!list.length) {
+      box.innerHTML = '';
       const c = el('section', 'card');
       c.append(el('h2', '', '아이 기기'), el('p', 'muted', '아직 연결된 기기가 없어요. 아이 폰과 태블릿의 마크 모니터에서 [연결]을 해 주세요.'));
       box.append(c);
       return;
     }
+    if (box.querySelector('section') && !box.querySelector('[data-dev]')) box.innerHTML = '';
     for (const [id, s] of list) {
-      const c = el('section', 'card');
-      c.append(el('h2', '', `${s.device || '기기'} 상태`));
+      if (!cards[id]) { cards[id] = makeCard(id); cards[id].card.dataset.dev = id; }
+      const { card, refs } = cards[id];
+      if (card.parentNode !== box) box.append(card);
       const t = Number(s.time || 0);
       const fresh = Date.now() - t < 3 * 60000;
-      c.append(el('div', 'big ' + (!fresh ? 'bad' : s.running ? 'ok' : 'warn'),
-        !fresh ? '연결 끊김' : s.running ? '● 녹화 중' : s.auto ? '◐ 대기 중 (화면 꺼짐 등)' : '○ 모니터링 꺼짐'));
-      c.append(el('div', 'muted', `마지막 소식 ${ago(t)} · 앱 버전 ${s.version || '-'}`));
-      const g = el('div', 'grid');
-      g.style.marginTop = '10px';
+      refs.title.textContent = `${s.device || '기기'} 상태`;
+      refs.state.className = 'big ' + (!fresh ? 'bad' : s.running ? 'ok' : 'warn');
+      refs.state.textContent = !fresh ? '연결 끊김' : s.running ? '● 녹화 중' : s.auto ? '◐ 대기 중 (화면 꺼짐 등)' : '○ 모니터링 꺼짐';
+      refs.line.textContent = `마지막 소식 ${ago(t)} · 앱 버전 ${s.version || '-'}`;
       const br = Number(s.breakRemainingSec || 0);
-      g.append(
+      refs.grid.replaceChildren(
         stat('볼륨', `${s.volume ?? '-'}%` + (s.reducing ? ` (상한 ${s.volCap}%)` : '')),
         stat('배터리', s.battery >= 0 ? `${s.battery}%${s.charging ? ' ⚡' : ''}` : '-'),
         stat('쉬는 시간', br > 0 ? `${Math.floor(br / 60)}분 ${br % 60}초 남음` : '없음'),
         stat('소리 분류', s.sound || '-', true));
-      c.append(g);
-      if (s.youtube) { const y = el('div', 'muted', `유튜브: ${s.youtube}`); y.style.marginTop = '8px'; c.append(y); }
-
-      const row = el('div', 'row');
-      row.style.marginTop = '10px';
-      for (const [type, label] of [['volume_reset', '볼륨 원래대로'], ['break_start', '쉬는 시간 5분'], ['break_end', '쉬는 시간 풀기']]) {
-        const b = el('button', 'act', label);
-        b.onclick = () => sendCommand(type, [id], label, s.device);
-        row.append(b);
-      }
-      c.append(row);
-
-      const home = el('button', 'act', '집에서 저장 영상 보기');
-      home.style.width = '100%';
-      home.style.marginTop = '8px';
-      const msg = el('p', 'muted');
-      msg.style.margin = '6px 0 0';
-      home.onclick = () => {
-        if (!s.homeUrl) { msg.textContent = `${s.device}이(가) 와이파이에 연결돼 있지 않아요.`; return; }
-        msg.textContent = '열리지 않으면 같은 와이파이인지, 기기 화면이 켜져 있는지 확인해 주세요.';
-        window.open(s.homeUrl, '_blank');
-      };
-      c.append(home, msg);
-      box.append(c);
+      refs.yt.textContent = s.youtube ? `유튜브: ${s.youtube}` : '';
+      refs.upd.textContent = `업데이트: ${s.update || '-'}` + (s.canInstall === false && !(s.update || '').includes('허용') ? ' · ⚠ 기기에서 \'알 수 없는 앱 설치\' 허용 필요' : '');
     }
+    // 목록에서 사라진 기기 카드 정리
+    for (const id of Object.keys(cards)) if (!devices[id]) { cards[id].card.remove(); delete cards[id]; }
   }
   setInterval(renderDevices, 30000);
 
   // ---------- 원격 조작 ----------
-  async function sendCommand(type, ids, label, name) {
+  async function sendCommand(type, ids, label, name, json) {
     if (type === 'break_start' && !confirm(`${name || '모든 기기'}에 5분 쉬는 시간을 시작할까요?`)) return;
     try {
       for (const target of ids) {
-        await fs.addDoc(fs.collection(db, `${fam}/commands`), {
-          type, target, minutes: 5, by: auth.currentUser?.email || '보호자', time: Date.now()
-        });
+        const cmd = { type, target, minutes: 5, by: auth.currentUser?.email || '보호자', time: Date.now() };
+        if (json) cmd.json = json;
+        await fs.addDoc(fs.collection(db, `${fam}/commands`), cmd);
       }
       toast(`${name || '모든 기기'}에 '${label}'을 보냈어요. 20초 안에 적용돼요.`);
     } catch (e) {
       toast('보내지 못했어요. 인터넷 연결을 확인해 주세요.');
     }
   }
+  $('tokenBtn').onclick = async () => {
+    const tok = $('tokenInput').value.trim();
+    if (!/^(github_pat_|ghp_)[A-Za-z0-9_]+$/.test(tok)) { $('tokenMsg').className = 'bad'; $('tokenMsg').textContent = 'github_pat_ 로 시작하는 토큰을 붙여 넣어 주세요.'; return; }
+    try {
+      await fs.setDoc(fs.doc(db, `${fam}/config/update`), { githubToken: tok, by: auth.currentUser?.email || '', time: Date.now() });
+      $('tokenInput').value = '';
+      $('tokenMsg').className = 'ok';
+      $('tokenMsg').textContent = '저장했어요. 아이 기기가 6시간 안에 새 버전을 확인해요. 바로 하려면 [지금 업데이트]를 누르세요.';
+    } catch (e) {
+      $('tokenMsg').className = 'bad';
+      $('tokenMsg').textContent = '저장하지 못했어요.';
+    }
+  };
+  $('tokenInput').addEventListener('input', () => ($('tokenMsg').textContent = ''));
+  $('updAllBtn').onclick = () => sendCommand('update_now', Object.keys(devices), '지금 업데이트', '모든 기기');
+
   document.querySelectorAll('button[data-all]').forEach((b) => {
     b.onclick = () => sendCommand(b.dataset.all, Object.keys(devices), b.textContent, '모든 기기');
   });
