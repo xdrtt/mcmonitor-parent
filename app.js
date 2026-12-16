@@ -946,8 +946,9 @@ async function start() {
       show(card, true);
       $('reportDate').textContent = fmtDay(latest.date);
       const body = $('reportBody');
-      if (body.dataset.id !== latest.id) {
-        body.dataset.id = latest.id;
+      const key = `${latest.id}:${latest.sha || latest.time || ''}`; // 리포트가 고쳐지면 다시 그림
+      if (body.dataset.id !== key) {
+        body.dataset.id = key;
         body.innerHTML = mdToHtml(latest.text);
         body.classList.add('clamp');
         $('reportMore').textContent = '전체 보기';
