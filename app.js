@@ -177,7 +177,11 @@ async function start() {
       const brLine = s.browserSpeed ? `🌐 브라우저 배속 확인: ${s.browserSpeed}` : '';
       c.yt.style.whiteSpace = 'pre-line';
       c.yt.textContent = [ytLine, brLine].filter(Boolean).join('\n');
-      c.warn.textContent = !s.auto && s.autoConsent === false ? '⚠ 이 기기는 지켜보기를 기기에서 직접 켜야 해요.' : '';
+      c.warn.textContent = [
+        !s.auto && s.autoConsent === false ? '⚠ 이 기기는 지켜보기를 기기에서 직접 켜야 해요.' : '',
+        (s.update || '').includes('확인 필요') ? '⚠ 업데이트 확인 창이 떠 있어요. 기기에서 [업데이트]를 눌러 주세요.' : ''
+      ].filter(Boolean).join('\n');
+      c.warn.style.whiteSpace = 'pre-line';
       c.mon.textContent = s.auto ? '끄기' : '지켜보기 켜기';
       c.mon.className = s.auto ? 'btn' : 'btn primary';
       c.brk.textContent = Number(s.breakRemainingSec || 0) > 0 ? '쉬는 시간 풀기' : '쉬는 시간';
@@ -675,7 +679,7 @@ async function start() {
 
   /** [모두]일 때 기기끼리 다른 항목 옆에 "폰 60 · 태블릿 70" 표시. 다른 항목 수를 돌려준다. */
   function renderDiffs() {
-    document.querySelectorAll('.diff').forEach((d) => d.remove());
+    document.querySelectorAll('.diff:not(.upd)').forEach((d) => d.remove());
     const list = sortedDevices().filter(([id]) => settingsOf(id));
     if (target !== 'all' || list.length < 2) return 0;
     const note = (anchor, k, vals) => {
@@ -825,6 +829,10 @@ async function start() {
       const lab = el('div', 'lab', s.device || '기기');
       const warnInstall = s.canInstall === false && !(s.update || '').includes('허용') ? ' · 기기에서 \'알 수 없는 앱 설치\' 허용 필요' : '';
       lab.append(el('small', '', `버전 ${s.version || '-'} · ${s.update || '-'}${warnInstall}`));
+      if ((s.update || '').includes('확인 필요')) {
+        const w = el('div', 'diff upd', '⚠ 업데이트가 아이 기기 확인 창에서 멈춰 있어요. 기기에서 [업데이트]를 한 번 눌러 주세요. 2.0.28부터는 묻지 않고 설치돼요.');
+        lab.append(w);
+      }
       const b = el('button', 'btn', '업데이트');
       b.style.flex = 'none'; b.style.padding = '8px 12px';
       b.onclick = () => sendCommand('update_now', [id], '지금 업데이트', s.device);
