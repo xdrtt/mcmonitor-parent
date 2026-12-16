@@ -730,6 +730,7 @@ async function start() {
   function renderUpdList() {
     const box = $('updList');
     box.replaceChildren();
+    show($('updAllBtn'), sortedDevices().length > 1);
     for (const [id, s] of sortedDevices()) {
       const r = el('div', 'li');
       const lab = el('div', 'lab', s.device || '기기');
