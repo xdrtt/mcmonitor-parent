@@ -438,7 +438,75 @@ async function start() {
     }
   }
 
-  function renderEvents() {
+  // ---------------- 영상 보기 ----------------
+  const previewCache = {};
+  let openPreview = null; // 재생 중인 짧은 영상이 있으면 목록을 다시 그리지 않는다 (20초마다 끊기지 않게)
+  function clipIdOf(e) {
+    if (e.clipId) return e.clipId;
+    const pre = `ev_${e.deviceId}_`;
+    return e.id && e.id.startsWith(pre) ? e.id.slice(pre.length) : null;
+  }
+  function videoButtons(e) {
+    const wrap = el('div');
+    const row = el('div', 'vbtns');
+    const box = el('div', 'pv');
+    if (Number(e.preview) > 0) {
+      const b = el('button', 'sbtn on', `▶ 바로 보기 (${e.previewSec || 12}초)`);
+      b.onclick = () => playPreview(e, box, b);
+      row.append(b);
+    } else {
+      let st = {};
+      try { st = JSON.parse(devices[e.deviceId]?.settings || '{}'); } catch (x) {}
+      const age = Date.now() - Number(e.time);
+      if (e.clipId && st.previewEnabled !== false && age < 3 * 86400000 && age > 0) {
+        row.append(el('span', 'muted', st.previewWifiOnly === false ? '짧은 영상 올리는 중…' : '짧은 영상: 아이 기기가 와이파이에 연결되면 올라와요'));
+      }
+    }
+    const home = devices[e.deviceId]?.homeUrl;
+    const cid = clipIdOf(e);
+    if (home && cid) {
+      const h = el('button', 'sbtn', '🏠 집에서 영상 보기');
+      h.onclick = () => {
+        window.open(`${home}#e=${encodeURIComponent(cid)}${e.clipPart ? `&p=${e.clipPart}` : ''}`, '_blank');
+        toast('집 와이파이에서 아이 기기 화면이 켜져 있어야 열려요.');
+      };
+      row.append(h);
+    }
+    if (row.childElementCount) wrap.append(row);
+    wrap.append(box);
+    return wrap;
+  }
+  async function playPreview(e, box, btn) {
+    if (box.querySelector('video')) { box.replaceChildren(); openPreview = null; btn.textContent = `▶ 바로 보기 (${e.previewSec || 12}초)`; return; }
+    btn.textContent = '불러오는 중…';
+    try {
+      let url = previewCache[e.id];
+      if (!url) {
+        const n = Number(e.preview);
+        const snaps = await Promise.all([...Array(n).keys()].map((i) => fs.getDoc(fs.doc(db, `${fam}/previews/${e.id}_${i}`))));
+        const b64 = snaps.map((sn) => (sn.exists() ? sn.data().data || '' : '')).join('');
+        if (!b64) throw new Error('empty');
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        url = previewCache[e.id] = URL.createObjectURL(new Blob([bytes], { type: 'video/mp4' }));
+      }
+      const v = el('video');
+      v.controls = true; v.playsInline = true; v.autoplay = true; v.src = url;
+      v.onerror = () => box.replaceChildren(el('p', 'err', '재생하지 못했어요. 집에서 영상 보기로 확인해 주세요.'));
+      box.replaceChildren(v);
+      openPreview = e.id;
+      btn.textContent = '닫기';
+      v.play().catch(() => {});
+    } catch (err) {
+      btn.textContent = `▶ 바로 보기 (${e.previewSec || 12}초)`;
+      toast('영상을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.');
+    }
+  }
+
+  function renderEvents(force) {
+    if (openPreview && !force) return;
+    openPreview = null;
     const box = $('events');
     box.replaceChildren();
     const multi = Object.keys(devices).length > 1;
@@ -451,7 +519,7 @@ async function start() {
     const sb = $('showAllBtn');
     show(sb, hiddenN > 0);
     sb.textContent = showAll ? '소리 지름·울음만 보기' : `모두 보기 (웃음·게임 소리 등 ${hiddenN}개 더)`;
-    sb.onclick = () => { showAll = !showAll; renderEvents(); };
+    sb.onclick = () => { showAll = !showAll; renderEvents(true); };
     if (!list.length) { box.append(el('p', 'muted', showAll ? '아직 기록이 없어요.' : '소리 지름·울음 기록이 없어요.')); return; }
     for (const e of list) {
       const d = el('div', 'ev');
@@ -486,6 +554,7 @@ async function start() {
         }
         d.append(th);
       }
+      if (e.kind === 'event') d.append(videoButtons(e));
       if (!quiet(e) && (e.kind === 'event' || (e.kind === 'burst' && e.label))) {
         const mk = el('div', 'marks');
         mk.append(el('span', 'muted', '정말 소리 지름이었나요?'));
