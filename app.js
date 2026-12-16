@@ -46,6 +46,11 @@ async function start() {
   let days = 1;
   let devFilter = 'all';
   let tab = 'home';
+  let blockTitles = [];
+  let tokenDoc = null;
+  let tokenCheckMsg = null;
+  const normTitle = (t) => String(t || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const isBlocked = (t) => blockTitles.some((b) => normTitle(b) === normTitle(t));
 
   const sortedDevices = () => Object.entries(devices).sort((a, b) => (b[1].device || '').localeCompare(a[1].device || ''));
   const isDistress = (e) => e.kind === 'burst' && (e.label === '소리 지름' || e.label === '울음');
@@ -75,12 +80,22 @@ async function start() {
       snap.forEach((d) => { if (d.data().deviceId) devices[d.id] = d.data(); });
       renderAll();
     }));
-    const q = fs.query(fs.collection(db, `${fam}/events`), fs.orderBy('time', 'desc'), fs.limit(400));
+    const q = fs.query(fs.collection(db, `${fam}/events`), fs.orderBy('time', 'desc'), fs.limit(800));
     unsub.push(fs.onSnapshot(q, (snap) => {
       events = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       renderDevices();
       renderRecords();
     }, () => { $('events').innerHTML = '<p class="err">기록을 불러오지 못했어요.</p>'; }));
+    unsub.push(fs.onSnapshot(fs.doc(db, `${fam}/config/block`), (snap) => {
+      const t = snap.exists() ? String(snap.data().titles || '') : '';
+      blockTitles = t.split('\n').map((x) => x.trim()).filter(Boolean);
+      renderBlockList();
+      renderRecords();
+    }, () => {}));
+    unsub.push(fs.onSnapshot(fs.doc(db, `${fam}/config/update`), (snap) => {
+      tokenDoc = snap.exists() ? snap.data() : null;
+      renderTokenState();
+    }, () => {}));
     updatePushUi();
   });
 
@@ -268,7 +283,7 @@ async function start() {
       ['웃음·신남', cnt((e) => e.kind === 'burst' && (e.label === '웃음' || e.label === '신남'))],
       ['볼륨 줄임', cnt((e) => e.kind === 'volume')],
       ['쉬는 시간', cnt((e) => e.kind === 'break' || e.kind === 'calm')],
-      ['빨리 감기 막음', cnt((e) => e.kind === 'speed')],
+      ['유튜브 제한 (배속·막은 영상)', cnt((e) => e.kind === 'speed' || e.kind === 'block')],
       ['새 앱 설치', cnt((e) => e.kind === 'install')]
     ];
     const g = $('sumGrid');
@@ -292,6 +307,27 @@ async function start() {
       tr.append(el('td', '', name), el('td', 'n', d), el('td', 'n', l));
       tb.append(tr);
     }
+    // 시간대별
+    const hours = new Array(24).fill(0);
+    for (const e of inRange) if (isDistress(e)) hours[new Date(Number(e.time)).getHours()]++;
+    const hmax = Math.max(1, ...hours);
+    const hc = $('hourChart');
+    hc.replaceChildren();
+    hours.forEach((v, h) => {
+      const bar = el('div', v ? '' : 'zero');
+      bar.style.height = v ? `${Math.max(6, Math.round((v / hmax) * 100))}%` : '2px';
+      bar.title = `${h}시 ${v}번`;
+      hc.append(bar);
+    });
+    // 직전에 보던 영상
+    const byTitle = {};
+    for (const e of inRange) if (isDistress(e) && e.title) byTitle[e.title] = (byTitle[e.title] || 0) + 1;
+    const tl = $('titleList');
+    tl.replaceChildren();
+    const trows = Object.entries(byTitle).sort((a, b) => b[1] - a[1]).slice(0, 7);
+    if (!trows.length) tl.append(el('p', 'muted', '아직 영상 제목이 있는 기록이 없어요. (아이 앱 2.0.21부터 기록돼요)'));
+    for (const [title, n] of trows) tl.append(titleRow(title, `${n}번`));
+    renderSensRec();
     // 집 영상 버튼
     const hb = $('homeBtns');
     hb.replaceChildren();
@@ -309,8 +345,101 @@ async function start() {
 
   const KIND = {
     event: '🎬 소리 감지 · 영상 저장', volume: '🔉 볼륨 줄임', calm: '▶ 좋아하는 영상으로 바꿈',
-    break: '🌙 쉬는 시간', speed: '⏩ 빨리 감기 막음', install: '★ 새 앱 설치'
+    break: '🌙 쉬는 시간', speed: '⏩ 빨리 감기 막음', install: '★ 새 앱 설치', block: '⏭ 막은 영상 건너뜀'
   };
+
+  // 영상 제목 한 줄 + [막기]/[풀기]
+  function titleRow(title, right) {
+    const r = el('div', 'trow');
+    r.append(el('div', 'tt', title));
+    if (right) r.append(el('span', 'cnt', right));
+    const on = isBlocked(title);
+    const b = el('button', on ? 'sbtn danger' : 'sbtn', on ? '막힘 · 풀기' : '막기');
+    b.onclick = () => toggleBlock(title);
+    r.append(b);
+    return r;
+  }
+  async function saveBlock(list) {
+    try {
+      await fs.setDoc(fs.doc(db, `${fam}/config/block`), { titles: list.join('\n'), by: auth.currentUser?.email || '', time: Date.now() });
+      return true;
+    } catch (e) { toast('저장하지 못했어요. 인터넷 연결을 확인해 주세요.'); return false; }
+  }
+  async function toggleBlock(title) {
+    if (isBlocked(title)) {
+      if (await saveBlock(blockTitles.filter((b) => normTitle(b) !== normTitle(title)))) toast('막기를 풀었어요.');
+    } else {
+      if (!confirm(`이 영상을 막을까요?\n\n${title}\n\n나오면 다음 영상으로 넘기거나 멈춰요. 1분 안에 모든 기기에 적용돼요.`)) return;
+      if (await saveBlock([...blockTitles, title])) toast('막았어요. 1분 안에 모든 기기에 적용돼요.');
+    }
+  }
+  function renderBlockList() {
+    const box = $('blockList');
+    box.replaceChildren();
+    if (!blockTitles.length) { box.append(el('p', 'muted', '막은 영상이 없어요.')); return; }
+    for (const t of blockTitles) box.append(titleRow(t, null));
+  }
+
+  // [맞음]/[아님] 표시: 같은 순간의 '영상 저장' 기록과 '소리' 기록을 함께 표시
+  async function setMark(e, mark) {
+    const val = e.mark === mark ? '' : mark;
+    const pair = events.find((x) => x.id !== e.id && x.deviceId === e.deviceId
+      && (e.kind === 'event' ? x.kind === 'burst' : x.kind === 'event')
+      && Math.abs(Number(x.time) - Number(e.time)) < 10000);
+    try {
+      for (const x of pair ? [e, pair] : [e]) {
+        await fs.updateDoc(fs.doc(db, `${fam}/events/${x.id}`), { mark: val, markedBy: auth.currentUser?.email || '' });
+        x.mark = val;
+      }
+      renderRecords();
+    } catch (err) { toast('저장하지 못했어요.'); }
+  }
+
+  // 감도 추천: 표시한 기록의 소리 크기로 기기마다 감지 기준을 고른다
+  function renderSensRec() {
+    const box = $('sensRec');
+    box.replaceChildren();
+    const list = sortedDevices();
+    if (!list.length) return;
+    for (const [id, s] of list) {
+      let cur = 60;
+      try { cur = Number(JSON.parse(s.settings || '{}').threshold ?? 60); } catch (e) {}
+      const marked = events.filter((e) => e.deviceId === id && e.kind === 'burst' && (e.mark === 'yes' || e.mark === 'no') && Number.isFinite(Number(e.level)) && e.level !== undefined);
+      const yes = marked.filter((e) => e.mark === 'yes').map((e) => Number(e.level));
+      const no = marked.filter((e) => e.mark === 'no').map((e) => Number(e.level));
+      const r = el('div', 'rec');
+      const head = el('div', '', `${s.device || '기기'} · 지금 감지 기준 ${cur}`);
+      head.style.fontWeight = '700';
+      r.append(head);
+      if (yes.length + no.length < 3 || !no.length) {
+        r.append(el('div', 'muted', `표시한 기록 ${yes.length + no.length}개 (맞음 ${yes.length} · 아님 ${no.length}). 아님을 포함해 3개 이상 표시하면 추천해 드려요.`));
+        box.append(r);
+        continue;
+      }
+      let best = cur, bestScore = -1;
+      for (let t = cur; t <= 100; t++) {
+        const score = yes.filter((v) => v >= t).length + no.filter((v) => v < t).length;
+        if (score > bestScore) { bestScore = score; best = t; }
+      }
+      const caught = yes.filter((v) => v >= best).length, filtered = no.filter((v) => v < best).length;
+      if (best - cur < 3) {
+        r.append(el('div', 'muted', `지금 기준이 잘 맞아요. (아님 ${no.length}개는 소리 크기만으로는 걸러지지 않아요. '웃음·게임 소리는 빼고 세기'를 켜 보세요.)`));
+      } else {
+        r.append(el('div', '', `추천 감지 기준 ${best}: 맞음 ${yes.length}개 중 ${caught}개를 잡고, 아님 ${no.length}개 중 ${filtered}개를 걸러요.`));
+        const b = el('button', 'sbtn on', `${best}(으)로 바꾸기`);
+        b.style.marginTop = '8px';
+        b.onclick = async () => {
+          if (!confirm(`${s.device || '기기'}의 감지 기준을 ${cur} → ${best}(으)로 바꿀까요?`)) return;
+          if (await sendCommand('settings', [id], `감지 기준 ${best}`, s.device, JSON.stringify({ threshold: best }))) {
+            pending = { sent: { threshold: best }, ids: [id], at: Date.now() };
+          }
+        };
+        r.append(b);
+      }
+      r.append(el('div', 'muted', '놓친 소리는 기록이 없어서, 기준을 올리는 쪽으로만 추천해요.'));
+      box.append(r);
+    }
+  }
   function renderEvents() {
     const box = $('events');
     box.replaceChildren();
@@ -328,13 +457,17 @@ async function start() {
       if (e.kind === 'break' && e.detail) text += ` ${e.detail}`;
       if (e.kind === 'speed') text += ` (${e.label})`;
       if (e.kind === 'install') text += `: ${e.app}`;
+      if (e.kind === 'burst' && e.level !== undefined) text += ` · 크기 ${e.level}`;
       const m = el('div', 'm', text);
       d.append(t, m);
       const extra = [];
       if (e.app && e.kind !== 'install') extra.push(e.app);
       if ((e.kind === 'event' || e.kind === 'burst') && e.detail) extra.push(e.detail);
       if (e.kind === 'install' && e.label) extra.push(e.label);
+      if (e.kind === 'block' && e.detail) extra.push(e.detail);
       if (extra.length) d.append(el('div', 'muted', extra.join(' · ')));
+      if (e.kind === 'block' && e.label) d.append(titleRow(e.label, null));
+      else if ((e.kind === 'burst' || e.kind === 'event') && e.title) d.append(titleRow(e.title, null));
       if (Array.isArray(e.thumbs) && e.thumbs.length) {
         const th = el('div', 'thumbs');
         for (const b64 of e.thumbs) {
@@ -345,6 +478,16 @@ async function start() {
           th.append(img);
         }
         d.append(th);
+      }
+      if (e.kind === 'event' || (e.kind === 'burst' && e.label)) {
+        const mk = el('div', 'marks');
+        mk.append(el('span', 'muted', '정말 소리 지름이었나요?'));
+        for (const [v, label] of [['yes', '맞음'], ['no', '아님']]) {
+          const b = el('button', e.mark === v ? 'sbtn on' : 'sbtn', label);
+          b.onclick = () => setMark(e, v);
+          mk.append(b);
+        }
+        d.append(mk);
       }
       box.append(d);
     }
@@ -587,10 +730,62 @@ async function start() {
     try {
       await fs.setDoc(fs.doc(db, `${fam}/config/update`), { githubToken: tok, by: auth.currentUser?.email || '', time: Date.now() });
       $('tokenInput').value = '';
-      $('tokenMsg').textContent = '저장했어요. 6시간 안에 새 버전을 확인해요.';
+      tokenCheckMsg = null;
+      $('tokenMsg').textContent = '저장했어요. [토큰 확인]으로 작동하는지 볼 수 있어요.';
     } catch (e) { $('tokenMsg').textContent = '저장하지 못했어요.'; }
   };
   $('tokenInput').addEventListener('input', () => ($('tokenMsg').textContent = ''));
+
+  function renderTokenState() {
+    const st = $('tokenState');
+    const tok = tokenDoc && tokenDoc.githubToken;
+    if (!tok) {
+      st.className = 'tokstate warn';
+      st.textContent = '⚠ 토큰이 없어요. 자동 업데이트가 작동하지 않아요.';
+      $('tokenInput').placeholder = 'GitHub 토큰 (github_pat_…)';
+      $('tokenBtn').textContent = '토큰 저장';
+      $('tokenCheck').disabled = true;
+      return;
+    }
+    const d = tokenDoc.time ? new Date(Number(tokenDoc.time)) : null;
+    const when = d ? `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()} 저장` : '저장됨';
+    let text = `✓ 토큰 저장됨 · ${when} · …${String(tok).slice(-4)}`;
+    let cls = 'tokstate ok';
+    if (tokenCheckMsg) { text += `\n${tokenCheckMsg.text}`; if (!tokenCheckMsg.ok) cls = 'tokstate warn'; }
+    st.className = cls;
+    st.style.whiteSpace = 'pre-line';
+    st.textContent = text;
+    $('tokenInput').placeholder = '새 토큰으로 바꿀 때만 넣어 주세요';
+    $('tokenBtn').textContent = '토큰 바꾸기';
+    $('tokenCheck').disabled = false;
+  }
+  $('tokenCheck').onclick = async () => {
+    const tok = tokenDoc && tokenDoc.githubToken;
+    if (!tok) return;
+    tokenCheckMsg = { ok: true, text: '확인 중…' };
+    renderTokenState();
+    try {
+      const r = await fetch('https://api.github.com/repos/xdrtt/MinecraftMonitor/releases?per_page=1', {
+        headers: { Authorization: `Bearer ${tok}`, Accept: 'application/vnd.github+json' }
+      });
+      const exp = r.headers.get('github-authentication-token-expiration');
+      let expText = '';
+      if (exp) {
+        const ed = new Date(exp.replace(' UTC', 'Z').replace(' ', 'T'));
+        if (!isNaN(ed)) {
+          const left = Math.ceil((ed - Date.now()) / 86400000);
+          expText = ` · 만료 ${ed.getFullYear()}.${ed.getMonth() + 1}.${ed.getDate()} (${left}일 남음)`;
+        }
+      }
+      if (r.status === 200) tokenCheckMsg = { ok: true, text: `✓ 작동해요${expText}` };
+      else if (r.status === 401) tokenCheckMsg = { ok: false, text: '⚠ 토큰이 만료됐거나 잘못됐어요. GitHub에서 새로 만들어 넣어 주세요.' };
+      else if (r.status === 403 || r.status === 404) tokenCheckMsg = { ok: false, text: '⚠ 이 토큰은 MinecraftMonitor 저장소를 읽을 권한이 없어요.' };
+      else tokenCheckMsg = { ok: false, text: `⚠ 확인하지 못했어요 (응답 ${r.status})` };
+    } catch (e) {
+      tokenCheckMsg = { ok: false, text: '⚠ 확인하지 못했어요. 인터넷 연결을 확인해 주세요.' };
+    }
+    renderTokenState();
+  };
   $('updAllBtn').onclick = () => sendCommand('update_now', Object.keys(devices), '지금 업데이트', '모든 기기');
 
   // ---------------- 알림 ----------------
