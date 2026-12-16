@@ -173,7 +173,7 @@ async function start() {
     brk.onclick = () => {
       const on = Number(devices[id]?.breakRemainingSec || 0) > 0;
       if (on) sendCommand('break_end', [id], '쉬는 시간 풀기', devices[id]?.device);
-      else if (confirm(`${devices[id]?.device || '기기'}에 쉬는 시간 5분을 시작할까요?`)) sendCommand('break_start', [id], '쉬는 시간', devices[id]?.device);
+      else askBreak([id], devices[id]?.device || '기기');
     };
     const mon = el('button', 'btn', '끄기');
     mon.onclick = () => {
@@ -186,11 +186,27 @@ async function start() {
     return { root, name, chip, big, sub, yt, warn, mon, brk };
   }
 
-  async function sendCommand(type, ids, label, name, json) {
+  // 쉬는 시간 길이 고르기 (1 · 3 · 5분)
+  function askBreak(ids, name) {
+    $('sheetTitle').textContent = `${name} 쉬는 시간`;
+    show($('sheet'), true);
+    const close = () => show($('sheet'), false);
+    $('sheetCancel').onclick = close;
+    $('sheet').onclick = (e) => { if (e.target === $('sheet')) close(); };
+    $('sheetMins').querySelectorAll('button').forEach((b) => {
+      b.onclick = () => {
+        close();
+        const m = Number(b.dataset.m);
+        sendCommand('break_start', ids, `쉬는 시간 ${m}분`, name, null, m);
+      };
+    });
+  }
+
+  async function sendCommand(type, ids, label, name, json, minutes = 5) {
     if (!ids.length) { toast('연결된 기기가 없어요.'); return false; }
     try {
       for (const target of ids) {
-        const cmd = { type, target, minutes: 5, by: auth.currentUser?.email || '보호자', time: Date.now() };
+        const cmd = { type, target, minutes, by: auth.currentUser?.email || '보호자', time: Date.now() };
         if (json) cmd.json = json;
         await fs.addDoc(fs.collection(db, `${fam}/commands`), cmd);
       }
@@ -204,7 +220,7 @@ async function start() {
   document.querySelectorAll('button[data-all]').forEach((b) => {
     b.onclick = () => {
       const t = b.dataset.all;
-      if (t === 'break_start' && !confirm('모든 기기에 쉬는 시간 5분을 시작할까요?')) return;
+      if (t === 'break_start') { askBreak(Object.keys(devices), '모든 기기'); return; }
       if (t === 'monitor_off' && !confirm('모든 기기의 지켜보기를 끌까요?')) return;
       sendCommand(t, Object.keys(devices), b.textContent, '모든 기기');
     };
