@@ -94,6 +94,11 @@
   #zoom img { max-width:96%; max-height:90%; border-radius:10px; }
   .err { color:var(--bad); font-size:13px; margin:6px 0 0; }
   .hidden { display:none !important; }
+  .diff { font-size:12px; font-weight:600; color:#B35A00; margin-top:3px; }
+  @media (prefers-color-scheme: dark) { .diff { color:#F2A65A; } }
+  #saveStatus { max-width:528px; margin:0 auto 8px; background:var(--card); border-radius:12px; padding:9px 12px; font-size:13px; font-weight:600; box-shadow:0 2px 10px rgba(0,0,0,.08); }
+  #saveStatus.ok { color:var(--ok); background:var(--ok-bg); }
+  #saveStatus.warn { color:var(--warn); background:var(--warn-bg); }
   #sheet { position:fixed; inset:0; z-index:25; background:rgba(0,0,0,.4); display:flex; align-items:flex-end; justify-content:center; }
   #sheet .panel { background:var(--card); width:100%; max-width:560px; border-radius:22px 22px 0 0; padding:20px 16px calc(env(safe-area-inset-bottom) + 16px); }
   #sheet h2 { font-size:17px; margin:0 0 4px; }
@@ -173,8 +178,10 @@
           <button data-p="0">기록만</button><button data-p="1">볼륨 줄이기</button><button data-p="2">+ 쉬는 시간</button>
         </div>
         <p class="muted" id="presetHelp" style="margin:8px 0 0"></p>
+        <div id="presetDiff"></div>
         <h3>얼마나 예민하게 들을까요?</h3>
         <div class="seg" id="sensSeg" style="margin-top:6px"><button data-s="75">둔하게</button><button data-s="60">보통</button><button data-s="45">예민하게</button></div>
+        <div id="sensDiff"></div>
         <div class="li" style="margin-top:6px">
           <div class="lab">웃음·게임 소리는 빼고 세기<small>소리 지름과 울음만 세요 (판별에 약 1초)</small></div>
           <label class="switch"><input type="checkbox" data-k="soundApply"><span></span></label>
@@ -237,7 +244,7 @@
     </div>
   </div>
 </main>
-<div class="savebar hidden" id="savebar"><button id="saveBtn" class="btn primary">저장하기</button></div>
+<div class="savebar hidden" id="savebar"><div id="saveStatus" class="hidden"></div><button id="saveBtn" class="btn primary">저장하기</button></div>
 <div id="sheet" class="hidden"><div class="panel">
   <h2 id="sheetTitle">쉬는 시간</h2>
   <p class="muted" style="margin:0">몇 분 쉴까요?</p>

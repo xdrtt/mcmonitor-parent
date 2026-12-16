@@ -101,7 +101,8 @@ async function start() {
     renderRecords();
     renderTargetSeg();
     renderUpdList();
-    if (!dirty) fillForm();
+    if (!dirty) fillForm(); else { countDiffs = renderDiffs(); updateGot(); }
+    if (pending) renderApply();
   }
   setInterval(renderDevices, 30000);
 
@@ -142,7 +143,16 @@ async function start() {
       const n = todayCount(id);
       c.big.textContent = n > 0 ? `오늘 소리 지름 ${n}번` : '오늘 조용해요';
       const bits = [];
-      if (s.reducing) bits.push(`볼륨 ${s.volume}%로 줄인 상태`); else if (s.volume !== undefined) bits.push(`볼륨 ${s.volume}%`);
+      // 볼륨 제한 상태
+      let cur = {};
+      try { cur = JSON.parse(s.settings || '{}'); } catch (e) {}
+      const fresh = Date.now() - Number(s.time || 0) < 3 * 60000;
+      const vol = Number(s.volume), cap = Number(s.volCap ?? cur.volBaseMax ?? 100);
+      if (s.volume === undefined) c.vol.textContent = '';
+      else if (s.reducing) c.vol.textContent = `🔉 소리 지름으로 ${cap}%까지 줄인 상태 · 지금 ${vol}% ${vol > cap ? '⚠' : '✓'}`;
+      else if (cap < 100) c.vol.textContent = `🔊 최대 ${cap}% · 지금 ${vol}% ${vol > cap ? '⚠ 제한을 넘었어요' : '✓'}`;
+      else c.vol.textContent = `🔊 볼륨 ${vol}% · 최대 제한 없음`;
+      c.vol.className = fresh && s.volume !== undefined && vol > cap ? 'err' : 'muted';
       if (s.battery >= 0) bits.push(`배터리 ${s.battery}%${s.charging ? ' ⚡' : ''}`);
       bits.push(`${ago(Number(s.time || 0))} 소식`);
       c.sub.textContent = bits.join(' · ');
@@ -164,6 +174,7 @@ async function start() {
     head.append(name, chip);
     const big = el('div', 'big');
     const sub = el('div', 'muted');
+    const volLine = el('div', 'muted');
     const yt = el('div', 'muted');
     const warn = el('div', 'err');
     const row = el('div', 'row');
@@ -182,8 +193,8 @@ async function start() {
       sendCommand(on ? 'monitor_off' : 'monitor_on', [id], on ? '지켜보기 끄기' : '지켜보기 켜기', devices[id]?.device);
     };
     row.append(vol, brk, mon);
-    root.append(head, big, sub, yt, warn, row);
-    return { root, name, chip, big, sub, yt, warn, mon, brk };
+    root.append(head, big, volLine, sub, yt, warn, row);
+    return { root, name, chip, big, sub, vol: volLine, yt, warn, mon, brk };
   }
 
   // 쉬는 시간 길이 고르기 (1 · 3 · 5분)
@@ -342,7 +353,10 @@ async function start() {
 
   // ---------------- 설정 ----------------
   let target = 'all';
+  const changed = new Set();          // 이번에 고친 항목 ([모두]로 저장할 때 이것만 보낸다)
   let dirty = false;
+  let pending = null;                 // 저장 후 적용 확인 { sent, ids, at }
+  let countDiffs = 0;
   const fields = {};
   document.querySelectorAll('[data-k]').forEach((inp) => { fields[inp.dataset.k] = inp; });
   const PRESET_HELP = [
@@ -350,19 +364,28 @@ async function start() {
     '소리 지를 때마다 볼륨을 단계별로 줄이고, 조용해지면 서서히 되돌려요.',
     '볼륨을 줄이고, 짧은 시간에 여러 번 지르면 좋아하는 영상 → 쉬는 시간으로 이어져요.'
   ];
-  const markDirty = () => { dirty = true; $('formErr').textContent = ''; updateGot(); };
-  for (const inp of Object.values(fields)) { inp.addEventListener('input', markDirty); inp.addEventListener('change', markDirty); }
+  const PRESET_NAME = ['기록만', '볼륨 줄이기', '+ 쉬는 시간'];
+  const markDirty = (...keys) => {
+    keys.forEach((k) => changed.add(k));
+    dirty = changed.size > 0;
+    $('formErr').textContent = '';
+    updateGot();
+  };
+  for (const [k, inp] of Object.entries(fields)) {
+    inp.addEventListener('input', () => markDirty(k));
+    inp.addEventListener('change', () => markDirty(k));
+  }
 
   function setPreset(p) {
     fields._preset = p;
     document.querySelectorAll('#presetSeg button').forEach((b) => b.classList.toggle('on', Number(b.dataset.p) === p));
     $('presetHelp').textContent = PRESET_HELP[p] ?? '';
   }
-  document.querySelectorAll('#presetSeg button').forEach((b) => b.onclick = () => { setPreset(Number(b.dataset.p)); markDirty(); });
+  document.querySelectorAll('#presetSeg button').forEach((b) => b.onclick = () => { setPreset(Number(b.dataset.p)); markDirty('volEnabled', 'ivEnabled'); });
   function setSens(v) {
     document.querySelectorAll('#sensSeg button').forEach((b) => b.classList.toggle('on', Number(b.dataset.s) === Number(v)));
   }
-  document.querySelectorAll('#sensSeg button').forEach((b) => b.onclick = () => { fields.threshold.value = b.dataset.s; setSens(b.dataset.s); markDirty(); });
+  document.querySelectorAll('#sensSeg button').forEach((b) => b.onclick = () => { fields.threshold.value = b.dataset.s; setSens(b.dataset.s); markDirty('threshold'); });
   fields.threshold.addEventListener('input', () => setSens(fields.threshold.value));
 
   function renderTargetSeg() {
@@ -376,26 +399,73 @@ async function start() {
       const b = el('button', id === target ? 'on' : '', name);
       b.onclick = () => {
         if (dirty && !confirm('저장하지 않은 변경이 있어요. 다른 기기로 바꿀까요?')) return;
-        target = id; dirty = false; renderTargetSeg(); fillForm();
+        target = id; changed.clear(); dirty = false; renderTargetSeg(); fillForm();
       };
       seg.append(b);
     }
     show($('nameRow'), target !== 'all');
   }
 
+  function settingsOf(id) {
+    try { return JSON.parse(devices[id]?.settings || 'null'); } catch (e) { return null; }
+  }
   function sourceDevice() {
     if (target !== 'all') return devices[target];
     const l = sortedDevices();
     return l.length ? l[0][1] : null;
   }
+  const presetOf = (cur) => (cur.ivEnabled ? 2 : cur.volEnabled ? 1 : 0);
+  function fmtVal(k, v) {
+    if (v === undefined || v === null) return '-';
+    if (typeof v === 'boolean') return v ? '켬' : '끔';
+    if (k === 'volBaseMax') return Number(v) >= 100 ? '제한 없음' : `${v}%`;
+    if (k === 'speedMax') return `${Number(v)}배`;
+    if (k === '_preset') return PRESET_NAME[v];
+    return String(v);
+  }
+  const same = (k, a, b) => (k === 'speedMax' ? Math.abs(Number(a) - Number(b)) < 0.01 : a === b);
+
+  /** [모두]일 때 기기끼리 다른 항목 옆에 "폰 60 · 태블릿 70" 표시. 다른 항목 수를 돌려준다. */
+  function renderDiffs() {
+    document.querySelectorAll('.diff').forEach((d) => d.remove());
+    const list = sortedDevices().filter(([id]) => settingsOf(id));
+    if (target !== 'all' || list.length < 2) return 0;
+    const note = (anchor, k, vals) => {
+      const d = el('div', 'diff', `기기마다 달라요: ${vals.map(([n, v]) => `${n} ${fmtVal(k, v)}`).join(' · ')}`);
+      anchor.append(d);
+    };
+    let n = 0;
+    const keys = Object.keys(fields).filter((k) => !k.startsWith('_') && k !== 'pin' && k !== 'deviceName');
+    for (const k of keys) {
+      const vals = list.map(([id, s]) => [s.device || '기기', settingsOf(id)[k]]);
+      if (vals.every(([, v]) => same(k, v, vals[0][1]))) continue;
+      n++;
+      const lab = fields[k].closest('.li')?.querySelector('.lab');
+      if (lab) note(lab, k, vals);
+      if (k === 'threshold') note($('sensDiff'), k, vals);
+    }
+    const pv = list.map(([id, s]) => [s.device || '기기', presetOf(settingsOf(id))]);
+    if (!pv.every(([, v]) => v === pv[0][1])) { n++; note($('presetDiff'), '_preset', pv); }
+    return n;
+  }
+
   function updateGot() {
     const s = sourceDevice();
     if (!s) { $('gotMsg').textContent = '연결된 기기가 없어요.'; return; }
     if (!s.settings) { $('gotMsg').textContent = '아이 앱이 오래된 버전이라 지금 설정을 받지 못했어요. 업데이트해 주세요.'; return; }
-    $('gotMsg').textContent = dirty ? '고치는 중이에요. 아래 [저장하기]를 눌러야 적용돼요.'
-      : `${target === 'all' ? `${s.device} 기준 ` : ''}지금 설정이에요 · ${ago(Number(s.time || 0))} 받음`;
+    const nd = countDiffs;
+    if (dirty) {
+      $('gotMsg').textContent = target === 'all'
+        ? `고친 ${changed.size}개 항목만 모든 기기에 저장돼요. 나머지는 기기마다 그대로예요.`
+        : '고치는 중이에요. 아래 [저장하기]를 눌러야 적용돼요.';
+    } else if (target === 'all') {
+      $('gotMsg').textContent = nd > 0
+        ? `기기마다 다른 설정이 ${nd}개 있어요 (주황 글씨). 여기서 고친 항목만 모든 기기에 같은 값으로 저장돼요.`
+        : `두 기기 설정이 같아요 · ${ago(Number(s.time || 0))} 받음`;
+    } else {
+      $('gotMsg').textContent = `지금 설정이에요 · ${ago(Number(s.time || 0))} 받음`;
+    }
   }
-
   function fillForm() {
     const s = sourceDevice();
     let cur = {};
@@ -411,48 +481,89 @@ async function start() {
         inp.value = v;
       } else inp.value = cur[k] ?? '';
     }
-    setPreset(cur.ivEnabled ? 2 : cur.volEnabled ? 1 : (s && s.settings ? 0 : 1));
+    setPreset(s && s.settings ? presetOf(cur) : 1);
     setSens(cur.threshold);
+    changed.clear();
     dirty = false;
     $('formErr').textContent = '';
+    countDiffs = renderDiffs();
     updateGot();
+  }
+
+  function valueOf(k) {
+    const inp = fields[k];
+    if (inp.type === 'checkbox') return inp.checked;
+    if (k === 'speedMax') return Number(inp.value);
+    const v = Number(inp.value);
+    if (inp.value === '' || !Number.isFinite(v)) return undefined;
+    return Math.round(v);
   }
 
   function collect() {
     const out = {};
-    for (const [k, inp] of Object.entries(fields)) {
-      if (k.startsWith('_')) continue;
-      if (inp.type === 'checkbox') out[k] = inp.checked;
-      else if (k === 'pin') {
-        if (inp.value !== '') {
-          if (!/^\d{4,}$/.test(inp.value)) { $('formErr').textContent = '보호자 비밀번호는 숫자 4자리 이상이에요.'; $('mgmtCard').open = true; return null; }
-          out.pin = inp.value;
-        }
-      } else if (k === 'deviceName') { if (target !== 'all' && inp.value.trim()) out.deviceName = inp.value.trim(); }
-      else if (k === 'speedMax') out[k] = Number(inp.value);
-      else {
-        const v = Number(inp.value);
-        if (inp.value === '' || !Number.isFinite(v)) { $('formErr').textContent = '자세한 설정의 숫자 칸을 비울 수 없어요.'; $('advCard').open = true; return null; }
-        out[k] = Math.round(v);
-      }
-    }
     const p = fields._preset ?? 1;
-    out.volEnabled = p >= 1;
-    out.ivEnabled = p === 2;
+    const keys = target === 'all' ? [...changed] : Object.keys(fields).filter((k) => !k.startsWith('_')).concat(['volEnabled', 'ivEnabled']);
+    for (const k of keys) {
+      if (k === 'volEnabled') { out.volEnabled = p >= 1; continue; }
+      if (k === 'ivEnabled') { out.ivEnabled = p === 2; continue; }
+      if (k === 'pin') {
+        const v = fields.pin.value;
+        if (v === '') continue;
+        if (!/^\d{4,}$/.test(v)) { $('formErr').textContent = '보호자 비밀번호는 숫자 4자리 이상이에요.'; $('mgmtCard').open = true; return null; }
+        out.pin = v;
+        continue;
+      }
+      if (k === 'deviceName') { if (target !== 'all' && fields.deviceName.value.trim()) out.deviceName = fields.deviceName.value.trim(); continue; }
+      const v = valueOf(k);
+      if (v === undefined) { $('formErr').textContent = '자세한 설정의 숫자 칸을 비울 수 없어요.'; $('advCard').open = true; return null; }
+      out[k] = v;
+    }
     return out;
   }
 
   $('saveBtn').onclick = async () => {
     const v = collect();
     if (!v) return;
+    if (!Object.keys(v).length) { toast('바꾼 항목이 없어요.'); return; }
     const ids = target === 'all' ? Object.keys(devices) : [target];
     const name = target === 'all' ? '모든 기기' : devices[target]?.device;
     if (await sendCommand('settings', ids, '설정 저장', name, JSON.stringify(v))) {
+      changed.clear();
       dirty = false;
       fields.pin.value = '';
-      $('gotMsg').textContent = '보냈어요. 20초 안에 아이 기기에 적용되고, 적용된 값이 여기에 다시 보여요.';
+      pending = { sent: v, ids, at: Date.now() };
+      renderApply();
     }
   };
+
+  // ---------------- 저장 후 적용 확인 ----------------
+  function applied(id, sent) {
+    const cur = settingsOf(id);
+    if (!cur) return false;
+    return Object.entries(sent).every(([k, v]) => k === 'pin' || same(k, cur[k], v));
+  }
+  function renderApply() {
+    const box = $('saveStatus');
+    if (!pending) { box.textContent = ''; show(box, false); return; }
+    const elapsed = Date.now() - pending.at;
+    const parts = pending.ids.map((id) => {
+      const s = devices[id] || {};
+      const name = s.device || '기기';
+      if (applied(id, pending.sent)) return `${name} ✓`;
+      if (elapsed < 45000) return `${name} 적용 기다리는 중…`;
+      const fresh = Date.now() - Number(s.time || 0) < 3 * 60000;
+      return fresh ? `⚠ ${name} 아직 적용 안 됨` : `⚠ ${name} 연결 끊김 (켜지면 적용돼요)`;
+    });
+    const done = pending.ids.every((id) => applied(id, pending.sent));
+    box.textContent = (done ? '적용됐어요 · ' : '') + parts.join(' · ');
+    box.className = done ? 'ok' : elapsed >= 45000 ? 'warn' : '';
+    show(box, true);
+    if (done || elapsed > 180000) {
+      const p = pending;
+      setTimeout(() => { if (pending === p) { pending = null; renderApply(); } }, done ? 6000 : 30000);
+    }
+  }
+  setInterval(() => { if (pending) renderApply(); }, 2000);
 
   // ---------------- 업데이트 · 토큰 ----------------
   function renderUpdList() {
