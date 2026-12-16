@@ -226,7 +226,7 @@ async function start() {
     const mon = el('button', 'btn', '끄기');
     mon.onclick = () => {
       const on = !!devices[id]?.auto;
-      if (on && !confirm(`${devices[id]?.device || '기기'}의 지켜보기(녹화·소리 감지)를 끌까요?\n최대 볼륨과 유튜브 제한은 계속 작동해요.`)) return;
+      if (on && !confirm(`${devices[id]?.device || '기기'}의 지켜보기(녹화·소리 감지)를 끌까요?\n최대 볼륨과 동영상 빨리 감기 막기는 계속 작동해요.`)) return;
       sendCommand(on ? 'monitor_off' : 'monitor_on', [id], on ? '지켜보기 끄기' : '지켜보기 켜기', devices[id]?.device);
     };
     row.append(vol, brk, mon);
