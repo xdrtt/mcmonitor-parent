@@ -187,7 +187,7 @@ async function start() {
       bits.push(`${ago(Number(s.time || 0))} 소식`);
       c.sub.textContent = bits.join(' · ');
       const ytLine = s.youtube && !s.youtube.includes('없음') ? `▶ ${s.youtube}` : '';
-      const brLine = s.browserSpeed ? `🌐 브라우저 배속 확인: ${s.browserSpeed}` : '';
+      const brLine = s.browserSpeed ? `🌐 앱별 배속 확인: ${s.browserSpeed}` : '';
       c.yt.style.whiteSpace = 'pre-line';
       c.yt.textContent = [ytLine, brLine].filter(Boolean).join('\n');
       c.warn.textContent = [
@@ -305,7 +305,7 @@ async function start() {
       ['positive', '웃음·신남', (e) => e.kind === 'burst' && (e.label === '웃음' || e.label === '신남')],
       ['volume', '볼륨 줄임', (e) => e.kind === 'volume'],
       ['break', '쉬는 시간', (e) => e.kind === 'break' || e.kind === 'calm'],
-      ['youtube', '유튜브 제한 (배속·막은 영상)', (e) => e.kind === 'speed' || e.kind === 'block'],
+      ['youtube', '배속·막은 영상', (e) => e.kind === 'speed' || e.kind === 'block'],
       ['install', '새 앱 설치', (e) => e.kind === 'install']
     ];
     const g = $('sumGrid');
@@ -494,8 +494,10 @@ async function start() {
       if (e.kind === 'speed') text += ` (${e.label})`;
       if (e.kind === 'install') text += `: ${e.app}`;
       d.append(t, el('div', 'm', text));
-      const extra = [e.kind !== 'install' ? e.app : '', e.kind === 'block' ? e.label : (e.title || '')].filter(Boolean);
+      const extra = [e.kind !== 'install' ? e.app : '', e.kind === 'block' || e.kind === 'speed' ? '' : (e.title || '')].filter(Boolean);
       if (extra.length) d.append(el('div', 'muted', extra.join(' · ')));
+      if (e.kind === 'speed' && e.title) d.append(titleRow(e.title, null));
+      if (e.kind === 'block' && e.label) d.append(titleRow(e.label, null));
       if (['burst', 'volume', 'event', 'calm', 'break'].includes(e.kind)) {
         const clip = clipFor(e);
         if (clip) {
@@ -631,7 +633,7 @@ async function start() {
       if (e.kind === 'block' && e.detail) extra.push(e.detail);
       if (extra.length) d.append(el('div', 'muted', extra.join(' · ')));
       if (e.kind === 'block' && e.label) d.append(titleRow(e.label, null));
-      else if ((e.kind === 'burst' || e.kind === 'event') && e.title) d.append(titleRow(e.title, null));
+      else if ((e.kind === 'burst' || e.kind === 'event' || e.kind === 'speed') && e.title) d.append(titleRow(e.title, null));
       if (Array.isArray(e.thumbs) && e.thumbs.length) {
         const th = el('div', 'thumbs');
         for (const b64 of e.thumbs) {
