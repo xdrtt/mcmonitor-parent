@@ -173,7 +173,10 @@ async function start() {
       if (s.battery >= 0) bits.push(`배터리 ${s.battery}%${s.charging ? ' ⚡' : ''}`);
       bits.push(`${ago(Number(s.time || 0))} 소식`);
       c.sub.textContent = bits.join(' · ');
-      c.yt.textContent = s.youtube && !s.youtube.includes('없음') ? `유튜브: ${s.youtube}` : '';
+      const ytLine = s.youtube && !s.youtube.includes('없음') ? `▶ ${s.youtube}` : '';
+      const brLine = s.browserSpeed ? `🌐 브라우저 배속 확인: ${s.browserSpeed}` : '';
+      c.yt.style.whiteSpace = 'pre-line';
+      c.yt.textContent = [ytLine, brLine].filter(Boolean).join('\n');
       c.warn.textContent = !s.auto && s.autoConsent === false ? '⚠ 이 기기는 지켜보기를 기기에서 직접 켜야 해요.' : '';
       c.mon.textContent = s.auto ? '끄기' : '지켜보기 켜기';
       c.mon.className = s.auto ? 'btn' : 'btn primary';
