@@ -469,6 +469,13 @@ async function start() {
       h.onclick = () => {
         // 그 영상 하나만 나오는 화면(/w)으로: 소리 난 순간 5초 전부터 바로 재생
         let url;
+        // 2.0.27부터 '영상 하나만' 화면(/w)이 있다. 그 전 버전은 목록 화면에서 그 영상으로 이동
+        const vn = Number(String(devices[e.deviceId]?.version || '').split('.')[2]);
+        if (!(vn >= 27)) {
+          window.open(`${home}#e=${encodeURIComponent(cid)}${e.clipPart ? `&p=${e.clipPart}` : ''}`, '_blank');
+          toast('아이 기기를 업데이트하면 그 영상만 바로 열려요.');
+          return;
+        }
         try {
           const u = new URL(home);
           u.pathname = '/w';
