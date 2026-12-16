@@ -467,7 +467,17 @@ async function start() {
     if (home && cid) {
       const h = el('button', 'sbtn', '🏠 집에서 영상 보기');
       h.onclick = () => {
-        window.open(`${home}#e=${encodeURIComponent(cid)}${e.clipPart ? `&p=${e.clipPart}` : ''}`, '_blank');
+        // 그 영상 하나만 나오는 화면(/w)으로: 소리 난 순간 5초 전부터 바로 재생
+        let url;
+        try {
+          const u = new URL(home);
+          u.pathname = '/w';
+          u.searchParams.set('e', cid);
+          if (e.clipPart) u.searchParams.set('p', e.clipPart);
+          if (e.clipOffset !== undefined) u.searchParams.set('o', e.clipOffset);
+          url = u.toString();
+        } catch (x) { url = `${home}#e=${encodeURIComponent(cid)}`; }
+        window.open(url, '_blank');
         toast('집 와이파이에서 아이 기기 화면이 켜져 있어야 열려요.');
       };
       row.append(h);
