@@ -168,6 +168,7 @@
         <div class="seg" id="daySeg"><button data-days="1" class="on">오늘</button><button data-days="7">최근 7일</button></div>
         <div class="seg" id="devSeg" style="margin-top:6px"></div>
         <div class="grid" id="sumGrid"></div>
+        <p class="muted" id="otherLine" style="margin:10px 0 0"></p>
 
       </section>
       <section class="card" id="causeCard">
@@ -182,8 +183,8 @@
         <div id="titleList"></div>
       </section>
       <section class="card">
-        <h2>감도 추천</h2>
-        <p class="muted" style="margin-top:0">아래 기록에서 [맞음]·[아님]을 눌러 주시면, 기기마다 알맞은 감지 기준을 추천해 드려요.</p>
+        <h2>분류 확인</h2>
+        <p class="muted" style="margin-top:0">'소리 지름·울음'으로 분류된 기록에 [맞음]·[아님]을 눌러 주시면, 분류가 얼마나 맞는지 보여 드려요. 꼭 하지 않아도 돼요.</p>
         <div id="sensRec"></div>
       </section>
       <section class="card">
@@ -195,6 +196,7 @@
       <section class="card">
         <h2>최근 기록</h2>
         <div id="events"><p class="muted">불러오는 중…</p></div>
+        <button id="showAllBtn" class="btn" style="width:100%;margin-top:10px">모두 보기</button>
       </section>
     </div>
 

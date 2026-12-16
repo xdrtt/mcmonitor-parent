@@ -47,6 +47,8 @@ async function start() {
   let devFilter = 'all';
   let tab = 'home';
   let blockTitles = [];
+  let showAll = false;
+  const isQuietLabel = (l) => !!l && !['소리 지름', '울음', '미분류'].includes(l); // 하나하나 볼 필요 없는 소리
   let tokenDoc = null;
   let tokenCheckMsg = null;
   const normTitle = (t) => String(t || '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -289,6 +291,24 @@ async function start() {
     const g = $('sumGrid');
     g.replaceChildren();
     for (const [k, v] of stats) { const d = el('div', 'stat'); d.append(el('span', '', k), el('b', '', v)); g.append(d); }
+    // 그 외 큰 소리: 아이 앱이 날짜별 숫자로만 보낸 것 + 예전에 하나씩 기록된 것
+    const other = {};
+    const dayKeys = [];
+    for (let i = 0; i < days; i++) {
+      const d = new Date(); d.setDate(d.getDate() - i);
+      dayKeys.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
+    }
+    for (const [id, st] of list) {
+      if (devFilter !== 'all' && devFilter !== id) continue;
+      let o = {};
+      try { o = JSON.parse(st.otherLoud || '{}'); } catch (e) {}
+      for (const k of dayKeys) for (const [lab, n] of Object.entries(o[k] || {})) other[lab] = (other[lab] || 0) + Number(n);
+    }
+    for (const e of inRange) if (e.kind === 'burst' && isQuietLabel(e.label) && e.label !== '웃음' && e.label !== '신남') other[e.label] = (other[e.label] || 0) + 1;
+    const otherTotal = Object.values(other).reduce((a, b) => a + b, 0);
+    $('otherLine').textContent = otherTotal
+      ? `그 외 큰 소리 ${otherTotal}번 (${Object.entries(other).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(' · ')}) · 영상·기록 없이 숫자만 세요`
+      : '';
     // 앱별
     const byApp = {};
     for (const e of inRange) {
@@ -395,57 +415,41 @@ async function start() {
     } catch (err) { toast('저장하지 못했어요.'); }
   }
 
-  // 감도 추천: 표시한 기록의 소리 크기로 기기마다 감지 기준을 고른다
+  // 분류 확인: '소리 지름·울음'으로 분류된 기록 중 보호자가 맞음/아님을 표시한 비율
   function renderSensRec() {
     const box = $('sensRec');
     box.replaceChildren();
-    const list = sortedDevices();
-    if (!list.length) return;
-    for (const [id, s] of list) {
-      let cur = 60;
-      try { cur = Number(JSON.parse(s.settings || '{}').threshold ?? 60); } catch (e) {}
-      const marked = events.filter((e) => e.deviceId === id && e.kind === 'burst' && (e.mark === 'yes' || e.mark === 'no') && Number.isFinite(Number(e.level)) && e.level !== undefined);
-      const yes = marked.filter((e) => e.mark === 'yes').map((e) => Number(e.level));
-      const no = marked.filter((e) => e.mark === 'no').map((e) => Number(e.level));
+    for (const [id, s] of sortedDevices()) {
+      const marked = events.filter((e) => e.deviceId === id && e.kind === 'burst' && !isQuietLabel(e.label) && (e.mark === 'yes' || e.mark === 'no'));
+      const yes = marked.filter((e) => e.mark === 'yes').length, no = marked.length - yes;
       const r = el('div', 'rec');
-      const head = el('div', '', `${s.device || '기기'} · 지금 감지 기준 ${cur}`);
+      const head = el('div', '', s.device || '기기');
       head.style.fontWeight = '700';
       r.append(head);
-      if (yes.length + no.length < 3 || !no.length) {
-        r.append(el('div', 'muted', `표시한 기록 ${yes.length + no.length}개 (맞음 ${yes.length} · 아님 ${no.length}). 아님을 포함해 3개 이상 표시하면 추천해 드려요.`));
-        box.append(r);
-        continue;
+      if (!marked.length) r.append(el('div', 'muted', '아직 표시한 기록이 없어요.'));
+      else {
+        r.append(el('div', '', `표시한 ${marked.length}개 중 맞음 ${yes} · 아님 ${no} (${Math.round((yes / marked.length) * 100)}% 맞음)`));
+        if (no >= 3 && no > yes) r.append(el('div', 'muted', '아닌데 소리 지름으로 잡힌 게 많아요. 어떤 소리였는지(예: 게임 비명 효과음) 알려 주시면 분류를 더 엄격하게 바꿔 볼게요.'));
       }
-      let best = cur, bestScore = -1;
-      for (let t = cur; t <= 100; t++) {
-        const score = yes.filter((v) => v >= t).length + no.filter((v) => v < t).length;
-        if (score > bestScore) { bestScore = score; best = t; }
-      }
-      const caught = yes.filter((v) => v >= best).length, filtered = no.filter((v) => v < best).length;
-      if (best - cur < 3) {
-        r.append(el('div', 'muted', `지금 기준이 잘 맞아요. (아님 ${no.length}개는 소리 크기만으로는 걸러지지 않아요. '웃음·게임 소리는 빼고 세기'를 켜 보세요.)`));
-      } else {
-        r.append(el('div', '', `추천 감지 기준 ${best}: 맞음 ${yes.length}개 중 ${caught}개를 잡고, 아님 ${no.length}개 중 ${filtered}개를 걸러요.`));
-        const b = el('button', 'sbtn on', `${best}(으)로 바꾸기`);
-        b.style.marginTop = '8px';
-        b.onclick = async () => {
-          if (!confirm(`${s.device || '기기'}의 감지 기준을 ${cur} → ${best}(으)로 바꿀까요?`)) return;
-          if (await sendCommand('settings', [id], `감지 기준 ${best}`, s.device, JSON.stringify({ threshold: best }))) {
-            pending = { sent: { threshold: best }, ids: [id], at: Date.now() };
-          }
-        };
-        r.append(b);
-      }
-      r.append(el('div', 'muted', '놓친 소리는 기록이 없어서, 기준을 올리는 쪽으로만 추천해요.'));
       box.append(r);
     }
   }
+
   function renderEvents() {
     const box = $('events');
     box.replaceChildren();
     const multi = Object.keys(devices).length > 1;
-    const list = events.filter((e) => (e.kind !== 'burst' || e.label) && (devFilter === 'all' || e.deviceId === devFilter)).slice(0, 60);
-    if (!list.length) { box.append(el('p', 'muted', '아직 기록이 없어요.')); return; }
+    const pairOf = (e) => events.find((x) => x.kind === 'burst' && x.deviceId === e.deviceId && Math.abs(Number(x.time) - Number(e.time)) < 10000);
+    const quiet = (e) => (e.kind === 'burst' && isQuietLabel(e.label))
+      || (e.kind === 'event' && (() => { const p = pairOf(e); return p && isQuietLabel(p.label); })());
+    const all = events.filter((e) => (e.kind !== 'burst' || e.label) && (devFilter === 'all' || e.deviceId === devFilter));
+    const hiddenN = all.filter(quiet).length;
+    const list = (showAll ? all : all.filter((e) => !quiet(e))).slice(0, 60);
+    const sb = $('showAllBtn');
+    show(sb, hiddenN > 0);
+    sb.textContent = showAll ? '소리 지름·울음만 보기' : `모두 보기 (웃음·게임 소리 등 ${hiddenN}개 더)`;
+    sb.onclick = () => { showAll = !showAll; renderEvents(); };
+    if (!list.length) { box.append(el('p', 'muted', showAll ? '아직 기록이 없어요.' : '소리 지름·울음 기록이 없어요.')); return; }
     for (const e of list) {
       const d = el('div', 'ev');
       const t = el('div', 't');
@@ -479,7 +483,7 @@ async function start() {
         }
         d.append(th);
       }
-      if (e.kind === 'event' || (e.kind === 'burst' && e.label)) {
+      if (!quiet(e) && (e.kind === 'event' || (e.kind === 'burst' && e.label))) {
         const mk = el('div', 'marks');
         mk.append(el('span', 'muted', '정말 소리 지름이었나요?'));
         for (const [v, label] of [['yes', '맞음'], ['no', '아님']]) {
