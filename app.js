@@ -48,6 +48,7 @@ async function start() {
   let tab = 'home';
   let blockTitles = [];
   let showAll = false;
+  let catOpen = null; // 요약 칸을 눌러 펼친 종류
   const isQuietLabel = (l) => !!l && !['소리 지름', '울음', '미분류'].includes(l); // 하나하나 볼 필요 없는 소리
   let tokenDoc = null;
   let dataDoc = null;
@@ -300,16 +301,24 @@ async function start() {
     const inRange = events.filter((e) => Number(e.time) >= from.getTime() && (devFilter === 'all' || e.deviceId === devFilter));
     const cnt = (f) => inRange.filter(f).length;
     const stats = [
-      ['소리 지름·울음', cnt(isDistress)],
-      ['웃음·신남', cnt((e) => e.kind === 'burst' && (e.label === '웃음' || e.label === '신남'))],
-      ['볼륨 줄임', cnt((e) => e.kind === 'volume')],
-      ['쉬는 시간', cnt((e) => e.kind === 'break' || e.kind === 'calm')],
-      ['유튜브 제한 (배속·막은 영상)', cnt((e) => e.kind === 'speed' || e.kind === 'block')],
-      ['새 앱 설치', cnt((e) => e.kind === 'install')]
+      ['distress', '소리 지름·울음', isDistress],
+      ['positive', '웃음·신남', (e) => e.kind === 'burst' && (e.label === '웃음' || e.label === '신남')],
+      ['volume', '볼륨 줄임', (e) => e.kind === 'volume'],
+      ['break', '쉬는 시간', (e) => e.kind === 'break' || e.kind === 'calm'],
+      ['youtube', '유튜브 제한 (배속·막은 영상)', (e) => e.kind === 'speed' || e.kind === 'block'],
+      ['install', '새 앱 설치', (e) => e.kind === 'install']
     ];
     const g = $('sumGrid');
     g.replaceChildren();
-    for (const [k, v] of stats) { const d = el('div', 'stat'); d.append(el('span', '', k), el('b', '', v)); g.append(d); }
+    for (const [key, k, f] of stats) {
+      const n = cnt(f);
+      const d = el('button', `stat${catOpen === key ? ' on' : ''}`);
+      d.append(el('span', '', k), el('b', '', n));
+      d.onclick = () => { catOpen = catOpen === key ? null : key; renderRecords(); };
+      g.append(d);
+    }
+    const open = stats.find(([key]) => key === catOpen);
+    renderCat(open ? { title: open[1], list: inRange.filter(open[2]) } : null);
     // 그 외 큰 소리: 아이 앱이 날짜별 숫자로만 보낸 것 + 예전에 하나씩 기록된 것
     const other = {};
     const dayKeys = [];
@@ -454,6 +463,52 @@ async function start() {
     }
   }
 
+  // ---------------- 요약 칸 펼치기 ----------------
+  // 같은 기기에서 15초 안에 저장된 영상 기록 (소리·볼륨 기록과 짝)
+  function clipFor(e) {
+    if (e.kind === 'event') return e;
+    let best = null, bestGap = 15001;
+    for (const x of events) {
+      if (x.kind !== 'event' || x.deviceId !== e.deviceId) continue;
+      const gap = Math.abs(Number(x.time) - Number(e.time));
+      if (gap < bestGap) { best = x; bestGap = gap; }
+    }
+    return best;
+  }
+  function renderCat(sel) {
+    const box = $('catList');
+    if (openPreview && box.contains(document.querySelector(`[data-pv="${openPreview}"]`))) return; // 영상 재생 중
+    box.replaceChildren();
+    show(box, !!sel);
+    if (!sel) return;
+    const multi = Object.keys(devices).length > 1;
+    box.append(el('div', 'cathead', `${sel.title} ${sel.list.length}건`));
+    if (!sel.list.length) { box.append(el('p', 'muted', '이 기간에는 없어요.')); return; }
+    for (const e of [...sel.list].sort((a, b) => Number(b.time) - Number(a.time)).slice(0, 50)) {
+      const d = el('div', 'ev');
+      const t = el('div', 't');
+      if (multi && e.device) t.append(el('span', 'dev', e.device));
+      t.append(document.createTextNode(fmtTime(Number(e.time))));
+      let text = e.kind === 'burst' ? `🔊 ${e.label}` : (KIND[e.kind] || e.kind);
+      if (e.kind === 'volume') text += ` → ${e.label}`;
+      if (e.kind === 'speed') text += ` (${e.label})`;
+      if (e.kind === 'install') text += `: ${e.app}`;
+      d.append(t, el('div', 'm', text));
+      const extra = [e.kind !== 'install' ? e.app : '', e.kind === 'block' ? e.label : (e.title || '')].filter(Boolean);
+      if (extra.length) d.append(el('div', 'muted', extra.join(' · ')));
+      if (['burst', 'volume', 'event', 'calm', 'break'].includes(e.kind)) {
+        const clip = clipFor(e);
+        if (clip) {
+          const vb = videoButtons(clip);
+          vb.dataset.pv = clip.id;
+          d.append(vb.querySelector('button') ? vb : el('div', 'muted', '영상은 아이 기기에 있어요. 집 와이파이에서 기록 탭 [저장 영상 보기]로 볼 수 있어요.'));
+        }
+        else d.append(el('div', 'muted', '영상 없음 (업데이트 전 기록이거나, 화면이 꺼져 녹화 중이 아니었어요)'));
+      }
+      box.append(d);
+    }
+  }
+
   // ---------------- 영상 보기 ----------------
   const previewCache = {};
   let openPreview = null; // 재생 중인 짧은 영상이 있으면 목록을 다시 그리지 않는다 (20초마다 끊기지 않게)
@@ -560,6 +615,7 @@ async function start() {
       if (multi && e.device) t.append(el('span', 'dev', e.device));
       t.append(document.createTextNode(fmtTime(Number(e.time))));
       let text = KIND[e.kind] || e.kind;
+      if (e.kind === 'event' && e.reason) text = `🎬 ${e.reason} · 영상 저장`;
       if (e.kind === 'burst') text = `🔊 ${e.label || '큰 소리'}`;
       if (e.kind === 'volume') text += ` → ${e.label}`;
       if (e.kind === 'break' && e.detail) text += ` ${e.detail}`;
