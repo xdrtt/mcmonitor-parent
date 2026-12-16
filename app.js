@@ -526,8 +526,20 @@ async function start() {
   }
   document.querySelectorAll('#presetSeg button').forEach((b) => b.onclick = () => { setPreset(Number(b.dataset.p)); markDirty('volEnabled', 'ivEnabled'); });
   function setSens(v) {
-    document.querySelectorAll('#sensSeg button').forEach((b) => b.classList.toggle('on', Number(b.dataset.s) === Number(v)));
+    const n = Number(v);
+    let hit = false;
+    document.querySelectorAll('#sensSeg button').forEach((b) => { const on = Number(b.dataset.s) === n; b.classList.toggle('on', on); hit = hit || on; });
+    $('sensMode').textContent = v === '' || v === undefined || !Number.isFinite(n) ? '' : hit ? '' : '· 직접 맞춤';
   }
+  const stepTh = (d) => {
+    const cur = Number(fields.threshold.value) || 60;
+    const v = Math.max(5, Math.min(100, cur + d));
+    fields.threshold.value = String(v);
+    setSens(v);
+    markDirty('threshold');
+  };
+  $('thMinus').onclick = () => stepTh(-5);
+  $('thPlus').onclick = () => stepTh(5);
   document.querySelectorAll('#sensSeg button').forEach((b) => b.onclick = () => { fields.threshold.value = b.dataset.s; setSens(b.dataset.s); markDirty('threshold'); });
   fields.threshold.addEventListener('input', () => setSens(fields.threshold.value));
 
@@ -585,7 +597,6 @@ async function start() {
       n++;
       const lab = fields[k].closest('.li')?.querySelector('.lab');
       if (lab) note(lab, k, vals);
-      if (k === 'threshold') note($('sensDiff'), k, vals);
     }
     const pv = list.map(([id, s]) => [s.device || '기기', presetOf(settingsOf(id))]);
     if (!pv.every(([, v]) => v === pv[0][1])) { n++; note($('presetDiff'), '_preset', pv); }
@@ -658,8 +669,11 @@ async function start() {
       }
       if (k === 'deviceName') { if (target !== 'all' && fields.deviceName.value.trim()) out.deviceName = fields.deviceName.value.trim(); continue; }
       const v = valueOf(k);
-      if (v === undefined) { $('formErr').textContent = '자세한 설정의 숫자 칸을 비울 수 없어요.'; $('advCard').open = true; return null; }
-      out[k] = v;
+      if (v === undefined) {
+        if (k === 'threshold') { $('formErr').textContent = '감지 기준 숫자를 넣어 주세요 (5~100).'; return null; }
+        $('formErr').textContent = '자세한 설정의 숫자 칸을 비울 수 없어요.'; $('advCard').open = true; return null;
+      }
+      out[k] = k === 'threshold' ? Math.max(5, Math.min(100, v)) : v;
     }
     return out;
   }
