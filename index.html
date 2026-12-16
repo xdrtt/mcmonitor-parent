@@ -117,6 +117,16 @@
   .vbtns { display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; }
   .pv { margin-top:8px; }
   .pv video { display:block; width:100%; max-height:55vh; background:#000; border-radius:12px; }
+  .rep { font-size:14px; line-height:1.6; margin-top:8px; }
+  .rep h3 { font-size:15px; margin:12px 0 4px; color:var(--text); }
+  .rep h4 { font-size:14px; margin:10px 0 2px; color:var(--brand); }
+  .rep ul { margin:4px 0; padding-left:18px; }
+  .rep p { margin:4px 0; }
+  .rep.clamp { max-height:9.6em; overflow:hidden; -webkit-mask-image:linear-gradient(#000 70%, transparent); mask-image:linear-gradient(#000 70%, transparent); }
+  .rrow { border-top:1px solid var(--line); padding:10px 0; }
+  .rrow:first-child { border-top:0; }
+  .rrow summary { cursor:pointer; font-weight:700; list-style:none; display:flex; justify-content:space-between; }
+  .rrow summary::-webkit-details-marker { display:none; }
   .diff { font-size:12px; font-weight:600; color:#B35A00; margin-top:3px; }
   @media (prefers-color-scheme: dark) { .diff { color:#F2A65A; } }
   #saveStatus { max-width:528px; margin:0 auto 8px; background:var(--card); border-radius:12px; padding:9px 12px; font-size:13px; font-weight:600; box-shadow:0 2px 10px rgba(0,0,0,.08); }
@@ -151,6 +161,11 @@
   <div id="app" class="hidden">
     <!-- 홈 -->
     <div data-panel="home">
+      <section class="card hidden" id="reportCard">
+        <div class="dhead"><h2 style="margin:0">📋 오늘의 리포트</h2><span class="muted" id="reportDate"></span></div>
+        <div class="rep clamp" id="reportBody"></div>
+        <button class="sbtn" id="reportMore" style="margin-top:8px">전체 보기</button>
+      </section>
       <div id="devices"></div>
       <section class="card hidden" id="allCard">
         <h2>모든 기기 한 번에</h2>
@@ -173,6 +188,11 @@
         <div class="grid" id="sumGrid"></div>
         <p class="muted" id="otherLine" style="margin:10px 0 0"></p>
 
+      </section>
+      <section class="card">
+        <h2>Claude 리포트</h2>
+        <p class="muted" style="margin-top:0">매일 밤 10시쯤 Claude가 하루 기록을 분석해서 올려요.</p>
+        <div id="reportList"><p class="muted">아직 리포트가 없어요.</p></div>
       </section>
       <section class="card" id="causeCard">
         <h2>원인 찾기</h2>
@@ -286,6 +306,14 @@
         <input id="tokenInput" class="full" type="password" placeholder="GitHub 토큰 (github_pat_…)" autocomplete="off" style="margin-top:8px">
         <div class="row" style="margin-top:0"><button id="tokenBtn" class="btn">토큰 저장</button><button id="tokenCheck" class="btn">토큰 확인</button></div>
         <p id="tokenMsg" class="muted" style="margin:6px 0 0"></p>
+        <h3>Claude 분석</h3>
+        <p class="muted" style="margin:2px 0 0">하루 기록 요약(글자만, 사진·영상 없음)을 비공개 보관함 todak-data에 올리면 Claude가 밤마다 분석해요.</p>
+        <div id="dataState" class="tokstate"></div>
+        <input id="dataInput" class="full" type="password" placeholder="todak-data 토큰 (github_pat_…)" autocomplete="off" style="margin-top:8px">
+        <div class="row" style="margin-top:0"><button id="dataBtn" class="btn">토큰 저장</button><button id="dataCheck" class="btn">연결 확인</button></div>
+        <div id="dataList" style="margin-top:6px"></div>
+        <button id="dataNow" class="btn" style="width:100%;margin-top:8px">지금 올리기 (오늘 기록)</button>
+        <p id="dataMsg" class="muted" style="margin:6px 0 0"></p>
         <h3>알림</h3>
         <p id="pushMsg" class="muted" style="margin:4px 0 8px">이 폰에서 알림을 받으려면 켜 주세요.</p>
         <button id="pushBtn" class="btn primary" style="width:100%">이 폰에서 알림 켜기</button>

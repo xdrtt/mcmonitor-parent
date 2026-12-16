@@ -50,6 +50,9 @@ async function start() {
   let showAll = false;
   const isQuietLabel = (l) => !!l && !['소리 지름', '울음', '미분류'].includes(l); // 하나하나 볼 필요 없는 소리
   let tokenDoc = null;
+  let dataDoc = null;
+  let reports = [];
+  let dataCheckMsg = null;
   let tokenCheckMsg = null;
   const normTitle = (t) => String(t || '').trim().replace(/\s+/g, ' ').toLowerCase();
   const isBlocked = (t) => blockTitles.some((b) => normTitle(b) === normTitle(t));
@@ -94,6 +97,14 @@ async function start() {
       renderBlockList();
       renderRecords();
     }, () => {}));
+    unsub.push(fs.onSnapshot(fs.doc(db, `${fam}/config/data`), (snap) => {
+      dataDoc = snap.exists() ? snap.data() : null;
+      renderDataState();
+    }, () => {}));
+    unsub.push(fs.onSnapshot(fs.query(fs.collection(db, `${fam}/reports`), fs.orderBy('date', 'desc'), fs.limit(30)), (snap) => {
+      reports = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      renderReports();
+    }, () => {}));
     unsub.push(fs.onSnapshot(fs.doc(db, `${fam}/config/update`), (snap) => {
       tokenDoc = snap.exists() ? snap.data() : null;
       renderTokenState();
@@ -118,6 +129,7 @@ async function start() {
     renderRecords();
     renderTargetSeg();
     renderUpdList();
+    renderDataList();
     if (!dirty) fillForm(); else { countDiffs = renderDiffs(); updateGot(); }
     if (pending) renderApply();
   }
@@ -372,7 +384,7 @@ async function start() {
 
   const KIND = {
     event: '🎬 소리 감지 · 영상 저장', volume: '🔉 볼륨 줄임', calm: '▶ 좋아하는 영상으로 바꿈',
-    break: '🌙 쉬는 시간', speed: '⏩ 빨리 감기 막음', install: '★ 새 앱 설치', block: '⏭ 막은 영상 건너뜀'
+    break: '🌙 쉬는 시간', speed: '⏩ 빨리 감기 막음', install: '★ 새 앱 설치', block: '⏭ 막은 영상 건너뜀', report: '📋 Claude 리포트 도착'
   };
 
   // 영상 제목 한 줄 + [막기]/[풀기]
@@ -903,6 +915,132 @@ async function start() {
     renderTokenState();
   };
   $('updAllBtn').onclick = () => sendCommand('update_now', Object.keys(devices), '지금 업데이트', '모든 기기');
+
+  // ---------------- Claude 리포트 ----------------
+  const escHtml = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  function mdToHtml(md) {
+    const out = [];
+    let inList = false;
+    const inline = (t) => escHtml(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+    for (const raw of String(md || '').split('\n')) {
+      const line = raw.trimEnd();
+      const li = line.match(/^\s*[-*•]\s+(.*)$/);
+      if (li) { if (!inList) { out.push('<ul>'); inList = true; } out.push(`<li>${inline(li[1])}</li>`); continue; }
+      if (inList) { out.push('</ul>'); inList = false; }
+      if (!line.trim()) continue;
+      const h = line.match(/^(#{1,4})\s+(.*)$/);
+      if (h) out.push(h[1].length <= 1 ? `<h3>${inline(h[2])}</h3>` : `<h4>${inline(h[2])}</h4>`);
+      else out.push(`<p>${inline(line.replace(/^>\s?/, ''))}</p>`);
+    }
+    if (inList) out.push('</ul>');
+    return out.join('');
+  }
+  const fmtDay = (d) => { const [y, m, dd] = String(d).split('-'); return `${Number(m)}/${Number(dd)}`; };
+  function renderReports() {
+    // 홈: 오늘(또는 어제) 리포트
+    const card = $('reportCard');
+    const latest = reports[0];
+    const yday = new Date(Date.now() - 86400000);
+    const ystr = `${yday.getFullYear()}-${String(yday.getMonth() + 1).padStart(2, '0')}-${String(yday.getDate()).padStart(2, '0')}`;
+    if (latest && latest.date >= ystr) {
+      show(card, true);
+      $('reportDate').textContent = fmtDay(latest.date);
+      const body = $('reportBody');
+      if (body.dataset.id !== latest.id) {
+        body.dataset.id = latest.id;
+        body.innerHTML = mdToHtml(latest.text);
+        body.classList.add('clamp');
+        $('reportMore').textContent = '전체 보기';
+      }
+      $('reportMore').onclick = () => {
+        const open = body.classList.toggle('clamp');
+        $('reportMore').textContent = open ? '전체 보기' : '접기';
+      };
+    } else show(card, false);
+    // 기록 탭: 지난 리포트
+    const list = $('reportList');
+    list.replaceChildren();
+    if (!reports.length) { list.append(el('p', 'muted', '아직 리포트가 없어요. 첫 리포트는 보관함 연결 후 밤 10시쯤 와요.')); return; }
+    for (const r of reports) {
+      const d = el('details', 'rrow');
+      const sm = el('summary');
+      sm.append(el('span', '', `${fmtDay(r.date)} 리포트`), el('span', 'muted', '›'));
+      const b = el('div', 'rep');
+      b.innerHTML = mdToHtml(r.text);
+      d.append(sm, b);
+      list.append(d);
+    }
+  }
+
+  // ---------------- Claude 분석 보관함 ----------------
+  const DATA_REPO = 'xdrtt/todak-data';
+  function renderDataState() {
+    const st = $('dataState');
+    const tok = dataDoc && dataDoc.githubToken;
+    st.style.whiteSpace = 'pre-line';
+    if (!tok) {
+      st.className = 'tokstate warn';
+      st.textContent = '⚠ 보관함 토큰이 없어요. 넣으면 매일 밤 Claude 분석이 시작돼요.';
+      $('dataBtn').textContent = '토큰 저장';
+      $('dataInput').placeholder = 'todak-data 토큰 (github_pat_…)';
+      $('dataCheck').disabled = true;
+      return;
+    }
+    const d = dataDoc.time ? new Date(Number(dataDoc.time)) : null;
+    let text = `✓ 보관함 토큰 저장됨 · ${d ? `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()} 저장` : ''} · …${String(tok).slice(-4)}`;
+    let cls = 'tokstate ok';
+    if (dataCheckMsg) { text += `\n${dataCheckMsg.text}`; if (!dataCheckMsg.ok) cls = 'tokstate warn'; }
+    st.className = cls;
+    st.textContent = text;
+    $('dataBtn').textContent = '토큰 바꾸기';
+    $('dataInput').placeholder = '새 토큰으로 바꿀 때만 넣어 주세요';
+    $('dataCheck').disabled = false;
+  }
+  function renderDataList() {
+    const box = $('dataList');
+    box.replaceChildren();
+    for (const [, s] of sortedDevices()) {
+      const r = el('div', 'muted', `${s.device || '기기'}: ${s.dataStatus || '아이 앱 업데이트 필요 (2.0.29부터)'}`);
+      box.append(r);
+    }
+  }
+  $('dataBtn').onclick = async () => {
+    const tok = $('dataInput').value.trim();
+    if (!/^(github_pat_|ghp_)[A-Za-z0-9_]+$/.test(tok)) { $('dataMsg').textContent = 'github_pat_ 로 시작하는 토큰을 붙여 넣어 주세요.'; return; }
+    try {
+      await fs.setDoc(fs.doc(db, `${fam}/config/data`), { githubToken: tok, repo: DATA_REPO, by: auth.currentUser?.email || '', time: Date.now() });
+      $('dataInput').value = '';
+      dataCheckMsg = null;
+      $('dataMsg').textContent = '저장했어요. [연결 확인]으로 보관함에 쓸 수 있는지 볼 수 있어요.';
+    } catch (e) { $('dataMsg').textContent = '저장하지 못했어요.'; }
+  };
+  $('dataInput').addEventListener('input', () => ($('dataMsg').textContent = ''));
+  $('dataCheck').onclick = async () => {
+    const tok = dataDoc && dataDoc.githubToken;
+    if (!tok) return;
+    dataCheckMsg = { ok: true, text: '확인 중…' };
+    renderDataState();
+    try {
+      const r = await fetch(`https://api.github.com/repos/${DATA_REPO}`, { headers: { Authorization: `Bearer ${tok}`, Accept: 'application/vnd.github+json' } });
+      if (r.status === 200) {
+        const j = await r.json().catch(() => ({}));
+        const canWrite = !j.permissions || j.permissions.push !== false;
+        const exp = r.headers.get('github-authentication-token-expiration');
+        let expText = '';
+        if (exp) {
+          const ed = new Date(exp.replace(' UTC', 'Z').replace(' ', 'T'));
+          if (!isNaN(ed)) expText = ` · 만료 ${ed.getFullYear()}.${ed.getMonth() + 1}.${ed.getDate()}`;
+        }
+        dataCheckMsg = canWrite
+          ? { ok: true, text: `✓ 보관함 연결됨${j.private === false ? ' (⚠ 공개 보관함이에요. 비공개로 바꿔 주세요)' : ''}${expText}` }
+          : { ok: false, text: '⚠ 보관함은 보이지만 쓰기 권한이 없어요. 토큰의 Contents를 Read and write로 해 주세요.' };
+      } else if (r.status === 401) dataCheckMsg = { ok: false, text: '⚠ 토큰이 만료됐거나 잘못됐어요.' };
+      else if (r.status === 404) dataCheckMsg = { ok: false, text: '⚠ todak-data 보관함을 찾을 수 없어요. 이름과 토큰의 보관함 선택을 확인해 주세요.' };
+      else dataCheckMsg = { ok: false, text: `⚠ 확인하지 못했어요 (응답 ${r.status})` };
+    } catch (e) { dataCheckMsg = { ok: false, text: '⚠ 확인하지 못했어요. 인터넷 연결을 확인해 주세요.' }; }
+    renderDataState();
+  };
+  $('dataNow').onclick = () => sendCommand('data_upload_now', Object.keys(devices), '기록 지금 올리기', '모든 기기');
 
   // ---------------- 알림 ----------------
   const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
