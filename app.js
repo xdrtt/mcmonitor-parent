@@ -106,6 +106,7 @@ async function start() {
       devices = {};
       snap.forEach((d) => { if (d.data().deviceId) devices[d.id] = d.data(); });
       renderAll();
+      renderPushInfo();
     }));
     // 기록: 어제·오늘만 실시간으로 (열 때마다 많이 읽지 않게). '최근 7일'을 볼 때만 그 이전을 한 번 읽음.
     liveFrom = startOfDay(1);
@@ -166,8 +167,13 @@ async function start() {
     const from = new Date(); from.setHours(0, 0, 0, 0);
     return events.filter((e) => e.deviceId === id && Number(e.time) >= from.getTime() && isDistress(e)).length;
   }
+  // 기기가 알려 준 보고 간격(화면 켜짐 1분, 꺼짐 5분) + 2분 여유 안에 소식이 있으면 연결된 것
+  function isFresh(s) {
+    const every = Number(s.hbEvery || 60) * 1000;
+    return Date.now() - Number(s.time || 0) < every + 120000;
+  }
   function stateOf(s) {
-    const fresh = Date.now() - Number(s.time || 0) < 3 * 60000;
+    const fresh = isFresh(s);
     const br = Number(s.breakRemainingSec || 0);
     if (!fresh) {
       const mins = Math.max(3, Math.round((Date.now() - Number(s.time || 0)) / 60000));
@@ -177,8 +183,9 @@ async function start() {
       return ['bad', `연결 끊김 · ${when} 소식`];
     }
     if (br > 0) return ['rest', `쉬는 시간 ${Math.ceil(br / 60)}분 남음`];
+    if (s.screenOn === false) return ['idle', `화면 꺼짐 · ${ago(Number(s.time || 0))} 소식`];
     if (s.running) return ['ok', '● 지켜보는 중'];
-    if (s.auto) return ['warn', '잠시 대기 (화면 꺼짐)'];
+    if (s.auto) return ['warn', '잠시 대기'];
     return ['idle', s.guard ? '보호 기능만 켜짐' : '꺼짐'];
   }
 
@@ -207,7 +214,7 @@ async function start() {
       // 볼륨 제한 상태
       let cur = {};
       try { cur = JSON.parse(s.settings || '{}'); } catch (e) {}
-      const fresh = Date.now() - Number(s.time || 0) < 3 * 60000;
+      const fresh = isFresh(s);
       const vol = Number(s.volume), cap = Number(s.volCap ?? cur.volBaseMax ?? 100);
       if (s.volume === undefined) c.vol.textContent = '';
       else if (s.reducing) c.vol.textContent = `🔉 소리 지름으로 ${cap}%까지 줄인 상태 · 지금 ${vol}% ${vol > cap ? '⚠' : '✓'}`;
@@ -217,6 +224,7 @@ async function start() {
       if (s.battery >= 0) bits.push(`배터리 ${s.battery}%${s.charging ? ' ⚡' : ''}`);
       bits.push(`${ago(Number(s.time || 0))} 소식`);
       if (fresh && /받는 중|설치 중/.test(s.update || '')) bits.push(`⬆ ${s.update}`);
+      if (s.pushResult) bits.push(`🔔 마지막 알림 ${s.pushResult}`);
       c.sub.textContent = bits.join(' · ');
       // 소식이 끊겼으면 영상 줄은 '마지막 소식 때' 것이라고 밝힘
       const ytLine = s.youtube && !s.youtube.includes('없음') ? `${fresh ? '' : '(마지막 소식 때) '}▶ ${s.youtube}` : '';
@@ -933,15 +941,17 @@ async function start() {
       const s = devices[id] || {};
       const name = s.device || '기기';
       if (applied(id, pending.sent)) return `${name} ✓`;
-      if (elapsed < 45000) return `${name} 적용 기다리는 중…`;
-      const fresh = Date.now() - Number(s.time || 0) < 3 * 60000;
+      // 새 버전은 받은편지함을 화면 켜짐 30초, 꺼짐 3분마다 읽음
+      const wait = s.inbox ? (s.screenOn === false ? 240000 : 90000) : 45000;
+      if (elapsed < wait) return `${name} 적용 기다리는 중…${s.screenOn === false ? ' (화면 꺼짐, 최대 4분)' : ''}`;
+      const fresh = isFresh(s);
       return fresh ? `⚠ ${name} 아직 적용 안 됨` : `⚠ ${name} 연결 끊김 (켜지면 적용돼요)`;
     });
     const done = pending.ids.every((id) => applied(id, pending.sent));
     box.textContent = (done ? '적용됐어요 · ' : '') + parts.join(' · ');
     box.className = done ? 'ok' : elapsed >= 45000 ? 'warn' : '';
     show(box, true);
-    if (done || elapsed > 180000) {
+    if (done || elapsed > 300000) {
       const p = pending;
       setTimeout(() => { if (pending === p) { pending = null; renderApply(); } }, done ? 6000 : 30000);
     }
@@ -1190,6 +1200,30 @@ async function start() {
       if (sub && Notification.permission === 'granted') { $('pushMsg').textContent = '이 폰에서 알림을 받고 있어요.'; $('pushBtn').textContent = '알림 다시 등록'; }
     } catch (e) {}
   }
+  // [테스트 알림]: 연결된 기기 하나(화면 켜진 것 먼저)가 바로 알림을 보냄 → 결과가 아래에 보임
+  $('pushTest').onclick = async () => {
+    const ids = Object.keys(devices).filter((id) => isFresh(devices[id]) && devices[id].inbox);
+    if (!ids.length) { toast('보낼 수 있는 기기가 없어요. 아이 기기를 켜고 최신 버전인지 확인해 주세요.'); return; }
+    ids.sort((a, b) => (devices[b].screenOn ? 1 : 0) - (devices[a].screenOn ? 1 : 0));
+    const id = ids[0];
+    if (await sendCommand('test_push', [id], '테스트 알림', devices[id].device || '기기')) {
+      $('pushInfo').textContent = `${devices[id].device || '기기'}에서 보내는 중… 1분 안에 알림이 와야 해요.`;
+      pushTestAt = Date.now();
+    }
+  };
+  let pushTestAt = 0;
+  function renderPushInfo() {
+    const box = $('pushInfo');
+    if (!box) return;
+    const list = Object.values(devices).filter((s) => s.pushResult || s.pushSubs !== undefined);
+    if (!list.length) { if (!pushTestAt) box.textContent = ''; return; }
+    const subs = Math.max(...list.map((s) => Number(s.pushSubs ?? -1)));
+    const lines = [];
+    if (subs >= 0) lines.push(subs > 0 ? `알림 받는 폰 ${subs}대` : '⚠ 알림 받는 폰이 없어요. 위의 [알림 켜기]를 눌러 주세요.');
+    for (const s of list) if (s.pushResult) lines.push(`${s.device || '기기'}: 마지막 알림 ${s.pushResult}`);
+    box.textContent = '';
+    lines.forEach((t) => box.append(el('div', '', t)));
+  }
   function b64ToBytes(s) {
     const pad = '='.repeat((4 - (s.length % 4)) % 4);
     const raw = atob((s + pad).replace(/-/g, '+').replace(/_/g, '/'));
@@ -1199,20 +1233,26 @@ async function start() {
     const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
     return Array.from(new Uint8Array(buf)).slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
   }
+  // [알림 켜기 / 다시 등록]: 옛 알림 주소는 지우고 항상 새 주소를 받는다 (차단했다 풀면 옛 주소가 죽어 있을 수 있음)
   $('pushBtn').onclick = async () => {
     try {
       const perm = await Notification.requestPermission();
-      if (perm !== 'granted') { $('pushMsg').textContent = '알림이 허용되지 않았어요. 폰 설정에서 이 앱의 알림을 허용해 주세요.'; return; }
+      if (perm !== 'granted') { $('pushMsg').textContent = '알림이 허용되지 않았어요. 폰 설정에서 이 앱(또는 Chrome)의 알림을 허용해 주세요.'; return; }
       const reg = await navigator.serviceWorker.ready;
-      let sub = await reg.pushManager.getSubscription();
-      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID_PUBLIC) });
+      const old = await reg.pushManager.getSubscription();
+      if (old) {
+        try { await fs.deleteDoc(fs.doc(db, `${fam}/push/${await sha(old.endpoint)}`)); } catch (e) {}
+        try { await old.unsubscribe(); } catch (e) {}
+      }
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID_PUBLIC) });
       const j = sub.toJSON();
       await fs.setDoc(fs.doc(db, `${fam}/push/${await sha(j.endpoint)}`), {
         endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth,
         by: auth.currentUser?.email || '', device: navigator.userAgent.slice(0, 120), time: Date.now()
       });
-      $('pushMsg').textContent = '이 폰에서 알림을 받고 있어요.';
-      toast('알림을 켰어요.');
+      $('pushMsg').textContent = '이 폰에서 알림을 받고 있어요. [테스트 알림]으로 확인해 보세요.';
+      $('pushBtn').textContent = '알림 다시 등록';
+      toast('알림을 새로 등록했어요.');
     } catch (e) { $('pushMsg').textContent = '알림을 켜지 못했어요: ' + (e.message || e); }
   };
 }
