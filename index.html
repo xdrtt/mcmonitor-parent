@@ -310,14 +310,20 @@
         <h3>GitHub 토큰</h3>
         <p class="muted" style="margin:2px 0 0">자동 업데이트에 필요한 열쇠예요. 만료되면 새로 넣어 주세요.</p>
         <div id="tokenState" class="tokstate"></div>
-        <input id="tokenInput" class="full" type="password" placeholder="GitHub 토큰 (github_pat_…)" autocomplete="off" style="margin-top:8px">
-        <div class="row" style="margin-top:0"><button id="tokenBtn" class="btn">토큰 저장</button><button id="tokenCheck" class="btn">토큰 확인</button></div>
+        <div id="tokenEdit">
+          <input id="tokenInput" class="full" type="password" placeholder="GitHub 토큰 (github_pat_…)" autocomplete="off" style="margin-top:8px">
+          <div class="row" style="margin-top:0"><button id="tokenSave" class="btn primary">저장</button><button id="tokenCancel" class="btn">취소</button></div>
+        </div>
+        <div id="tokenActions" class="row" style="margin-top:8px"><button id="tokenBtn" class="btn">토큰 바꾸기</button><button id="tokenCheck" class="btn">토큰 확인</button></div>
         <p id="tokenMsg" class="muted" style="margin:6px 0 0"></p>
         <h3>Claude 분석</h3>
         <p class="muted" style="margin:2px 0 0">하루 기록 요약(글자만, 사진·영상 없음)을 비공개 보관함 todak-data에 올리면 Claude가 밤마다 분석해요.</p>
         <div id="dataState" class="tokstate"></div>
-        <input id="dataInput" class="full" type="password" placeholder="todak-data 토큰 (github_pat_…)" autocomplete="off" style="margin-top:8px">
-        <div class="row" style="margin-top:0"><button id="dataBtn" class="btn">토큰 저장</button><button id="dataCheck" class="btn">연결 확인</button></div>
+        <div id="dataEdit">
+          <input id="dataInput" class="full" type="password" placeholder="todak-data 토큰 (github_pat_…)" autocomplete="off" style="margin-top:8px">
+          <div class="row" style="margin-top:0"><button id="dataSave" class="btn primary">저장</button><button id="dataCancel" class="btn">취소</button></div>
+        </div>
+        <div id="dataActions" class="row" style="margin-top:8px"><button id="dataBtn" class="btn">토큰 바꾸기</button><button id="dataCheck" class="btn">연결 확인</button></div>
         <div id="dataList" style="margin-top:6px"></div>
         <button id="dataNow" class="btn" style="width:100%;margin-top:8px">지금 올리기 (오늘 기록)</button>
         <p id="dataMsg" class="muted" style="margin:6px 0 0"></p>

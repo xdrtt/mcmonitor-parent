@@ -911,13 +911,26 @@ async function start() {
       box.append(r);
     }
   }
-  $('tokenBtn').onclick = async () => {
+  // 토큰이 있으면 입력칸은 [토큰 바꾸기]를 눌렀을 때만 보인다
+  let tokenEditing = false, dataEditing = false;
+  function setTokenUi(prefix, hasToken, editing) {
+    show($(`${prefix}Edit`), !hasToken || editing);
+    show($(`${prefix}Actions`), hasToken && !editing);
+    show($(`${prefix}Cancel`), hasToken);
+  }
+  $('tokenBtn').onclick = () => { tokenEditing = true; renderTokenState(); $('tokenInput').focus(); };
+  $('tokenCancel').onclick = () => { tokenEditing = false; $('tokenInput').value = ''; $('tokenMsg').textContent = ''; renderTokenState(); };
+  $('dataBtn').onclick = () => { dataEditing = true; renderDataState(); $('dataInput').focus(); };
+  $('dataCancel').onclick = () => { dataEditing = false; $('dataInput').value = ''; $('dataMsg').textContent = ''; renderDataState(); };
+  $('tokenSave').onclick = async () => {
     const tok = $('tokenInput').value.trim();
     if (!/^(github_pat_|ghp_)[A-Za-z0-9_]+$/.test(tok)) { $('tokenMsg').textContent = 'github_pat_ 로 시작하는 토큰을 붙여 넣어 주세요.'; return; }
     try {
       await fs.setDoc(fs.doc(db, `${fam}/config/update`), { githubToken: tok, by: auth.currentUser?.email || '', time: Date.now() });
       $('tokenInput').value = '';
       tokenCheckMsg = null;
+      tokenEditing = false;
+      renderTokenState();
       $('tokenMsg').textContent = '저장했어요. [토큰 확인]으로 작동하는지 볼 수 있어요.';
     } catch (e) { $('tokenMsg').textContent = '저장하지 못했어요.'; }
   };
@@ -930,8 +943,7 @@ async function start() {
       st.className = 'tokstate warn';
       st.textContent = '⚠ 토큰이 없어요. 자동 업데이트가 작동하지 않아요.';
       $('tokenInput').placeholder = 'GitHub 토큰 (github_pat_…)';
-      $('tokenBtn').textContent = '토큰 저장';
-      $('tokenCheck').disabled = true;
+      setTokenUi('token', false, false);
       return;
     }
     const d = tokenDoc.time ? new Date(Number(tokenDoc.time)) : null;
@@ -942,9 +954,8 @@ async function start() {
     st.className = cls;
     st.style.whiteSpace = 'pre-line';
     st.textContent = text;
-    $('tokenInput').placeholder = '새 토큰으로 바꿀 때만 넣어 주세요';
-    $('tokenBtn').textContent = '토큰 바꾸기';
-    $('tokenCheck').disabled = false;
+    $('tokenInput').placeholder = '새 GitHub 토큰 (github_pat_…)';
+    setTokenUi('token', true, tokenEditing);
   }
   $('tokenCheck').onclick = async () => {
     const tok = tokenDoc && tokenDoc.githubToken;
@@ -1041,9 +1052,8 @@ async function start() {
     if (!tok) {
       st.className = 'tokstate warn';
       st.textContent = '⚠ 보관함 토큰이 없어요. 넣으면 매일 밤 Claude 분석이 시작돼요.';
-      $('dataBtn').textContent = '토큰 저장';
       $('dataInput').placeholder = 'todak-data 토큰 (github_pat_…)';
-      $('dataCheck').disabled = true;
+      setTokenUi('data', false, false);
       return;
     }
     const d = dataDoc.time ? new Date(Number(dataDoc.time)) : null;
@@ -1052,25 +1062,28 @@ async function start() {
     if (dataCheckMsg) { text += `\n${dataCheckMsg.text}`; if (!dataCheckMsg.ok) cls = 'tokstate warn'; }
     st.className = cls;
     st.textContent = text;
-    $('dataBtn').textContent = '토큰 바꾸기';
-    $('dataInput').placeholder = '새 토큰으로 바꿀 때만 넣어 주세요';
-    $('dataCheck').disabled = false;
+    $('dataInput').placeholder = '새 todak-data 토큰 (github_pat_…)';
+    setTokenUi('data', true, dataEditing);
   }
   function renderDataList() {
     const box = $('dataList');
     box.replaceChildren();
     for (const [, s] of sortedDevices()) {
-      const r = el('div', 'muted', `${s.device || '기기'}: ${s.dataStatus || '아이 앱 업데이트 필요 (2.0.29부터)'}`);
+      let ds = s.dataStatus || '아이 앱 업데이트 필요 (2.0.29부터)';
+      if (ds === '설정 전') ds = '아직 안 올림 · 밤 9시 이후에 올려요';
+      const r = el('div', 'muted', `${s.device || '기기'}: ${ds}`);
       box.append(r);
     }
   }
-  $('dataBtn').onclick = async () => {
+  $('dataSave').onclick = async () => {
     const tok = $('dataInput').value.trim();
     if (!/^(github_pat_|ghp_)[A-Za-z0-9_]+$/.test(tok)) { $('dataMsg').textContent = 'github_pat_ 로 시작하는 토큰을 붙여 넣어 주세요.'; return; }
     try {
       await fs.setDoc(fs.doc(db, `${fam}/config/data`), { githubToken: tok, repo: DATA_REPO, by: auth.currentUser?.email || '', time: Date.now() });
       $('dataInput').value = '';
       dataCheckMsg = null;
+      dataEditing = false;
+      renderDataState();
       $('dataMsg').textContent = '저장했어요. [연결 확인]으로 보관함에 쓸 수 있는지 볼 수 있어요.';
     } catch (e) { $('dataMsg').textContent = '저장하지 못했어요.'; }
   };
