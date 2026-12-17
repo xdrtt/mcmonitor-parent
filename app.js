@@ -144,7 +144,13 @@ async function start() {
   function stateOf(s) {
     const fresh = Date.now() - Number(s.time || 0) < 3 * 60000;
     const br = Number(s.breakRemainingSec || 0);
-    if (!fresh) return ['bad', '연결 끊김'];
+    if (!fresh) {
+      const mins = Math.max(3, Math.round((Date.now() - Number(s.time || 0)) / 60000));
+      const when = mins < 60 ? `${mins}분 전` : mins < 1440 ? `${Math.floor(mins / 60)}시간 전` : `${Math.floor(mins / 1440)}일 전`;
+      // 새 버전을 받거나 설치하는 중이면 잠깐 소식이 끊길 수 있다 (설치하면 앱이 다시 켜짐)
+      if (/받는 중|설치 중/.test(s.update || '') && mins < 30) return ['warn', `업데이트 중 · ${when} 소식`];
+      return ['bad', `연결 끊김 · ${when} 소식`];
+    }
     if (br > 0) return ['rest', `쉬는 시간 ${Math.ceil(br / 60)}분 남음`];
     if (s.running) return ['ok', '● 지켜보는 중'];
     if (s.auto) return ['warn', '잠시 대기 (화면 꺼짐)'];
@@ -185,8 +191,10 @@ async function start() {
       c.vol.className = fresh && s.volume !== undefined && vol > cap ? 'err' : 'muted';
       if (s.battery >= 0) bits.push(`배터리 ${s.battery}%${s.charging ? ' ⚡' : ''}`);
       bits.push(`${ago(Number(s.time || 0))} 소식`);
+      if (fresh && /받는 중|설치 중/.test(s.update || '')) bits.push(`⬆ ${s.update}`);
       c.sub.textContent = bits.join(' · ');
-      const ytLine = s.youtube && !s.youtube.includes('없음') ? `▶ ${s.youtube}` : '';
+      // 소식이 끊겼으면 영상 줄은 '마지막 소식 때' 것이라고 밝힘
+      const ytLine = s.youtube && !s.youtube.includes('없음') ? `${fresh ? '' : '(마지막 소식 때) '}▶ ${s.youtube}` : '';
       const brLine = s.browserSpeed ? `🌐 앱별 배속 확인: ${s.browserSpeed}` : '';
       c.yt.style.whiteSpace = 'pre-line';
       c.yt.textContent = [ytLine, brLine].filter(Boolean).join('\n');
