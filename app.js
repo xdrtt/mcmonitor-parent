@@ -43,6 +43,27 @@ async function start() {
   let unsub = [];
   let devices = {};
   let events = [];
+  let liveEvents = [], olderEvents = [], olderAt = 0, olderLoading = false, liveFrom = 0;
+  const startOfDay = (back) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - back); return d.getTime(); };
+  function mergeEvents() {
+    const seen = new Set(liveEvents.map((e) => e.id));
+    events = liveEvents.concat(olderEvents.filter((e) => !seen.has(e.id) && Number(e.time) < liveFrom));
+  }
+  // '최근 7일'을 처음 볼 때 (또는 30분 지난 뒤) 그 이전 기록을 한 번만 읽음
+  async function loadOlder() {
+    if (olderLoading || Date.now() - olderAt < 30 * 60000) return;
+    olderLoading = true;
+    try {
+      const q = fs.query(fs.collection(db, `${fam}/events`), fs.where('time', '>=', startOfDay(6)), fs.where('time', '<', liveFrom),
+        fs.orderBy('time', 'desc'), fs.limit(600));
+      const snap = await fs.getDocs(q);
+      olderEvents = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      olderAt = Date.now();
+      mergeEvents();
+      renderRecords();
+    } catch (e) { toast('지난 기록을 불러오지 못했어요.'); }
+    olderLoading = false;
+  }
   let days = 1;
   let devFilter = 'all';
   let tab = 'home';
@@ -86,12 +107,16 @@ async function start() {
       snap.forEach((d) => { if (d.data().deviceId) devices[d.id] = d.data(); });
       renderAll();
     }));
-    const q = fs.query(fs.collection(db, `${fam}/events`), fs.orderBy('time', 'desc'), fs.limit(800));
+    // 기록: 어제·오늘만 실시간으로 (열 때마다 많이 읽지 않게). '최근 7일'을 볼 때만 그 이전을 한 번 읽음.
+    liveFrom = startOfDay(1);
+    const q = fs.query(fs.collection(db, `${fam}/events`), fs.where('time', '>=', liveFrom), fs.orderBy('time', 'desc'), fs.limit(400));
     unsub.push(fs.onSnapshot(q, (snap) => {
-      events = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      liveEvents = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      mergeEvents();
       renderDevices();
       renderRecords();
-    }, () => { $('events').innerHTML = '<p class="err">기록을 불러오지 못했어요.</p>'; }));
+    }, () => { $('events').innerHTML = '<p class="err">기록을 불러오지 못했어요. (Firebase 하루 한도를 넘었으면 오후 4~5시에 풀려요)</p>'; }));
+    cleanOldCommands();
     unsub.push(fs.onSnapshot(fs.doc(db, `${fam}/config/block`), (snap) => {
       const t = snap.exists() ? String(snap.data().titles || '') : '';
       blockTitles = t.split('\n').map((x) => x.trim()).filter(Boolean);
@@ -102,7 +127,7 @@ async function start() {
       dataDoc = snap.exists() ? snap.data() : null;
       renderDataState();
     }, () => {}));
-    unsub.push(fs.onSnapshot(fs.query(fs.collection(db, `${fam}/reports`), fs.orderBy('date', 'desc'), fs.limit(30)), (snap) => {
+    unsub.push(fs.onSnapshot(fs.query(fs.collection(db, `${fam}/reports`), fs.orderBy('date', 'desc'), fs.limit(14)), (snap) => {
       reports = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       renderReports();
     }, () => {}));
@@ -200,7 +225,8 @@ async function start() {
       c.yt.textContent = [ytLine, brLine].filter(Boolean).join('\n');
       c.warn.textContent = [
         !s.auto && s.autoConsent === false ? '⚠ 이 기기는 지켜보기를 기기에서 직접 켜야 해요.' : '',
-        (s.update || '').includes('확인 필요') ? '⚠ 업데이트 확인 창이 떠 있어요. 기기에서 [업데이트]를 눌러 주세요.' : ''
+        (s.update || '').includes('확인 필요') ? '⚠ 업데이트 확인 창이 떠 있어요. 기기에서 [업데이트]를 눌러 주세요.' : '',
+        s.readErr ? `⚠ 아이 기기가 설정·명령을 못 읽고 있어요: ${s.readErr}` : ''
       ].filter(Boolean).join('\n');
       c.warn.style.whiteSpace = 'pre-line';
       c.mon.textContent = s.auto ? '끄기' : '지켜보기 켜기';
@@ -258,20 +284,43 @@ async function start() {
     });
   }
 
+  // 새 버전(받은편지함) 기기: inbox/{기기} 문서 하나에 합쳐 넣는다 → 기기는 그 문서 하나만 읽음 (Firebase 읽기 절약)
+  // 옛 버전 기기: 예전처럼 commands에 하나씩
+  const inboxDoc = (id) => fs.doc(db, `${fam}/inbox/${id}`);
+  const newCmdId = () => `c${Date.now()}${Math.floor(Math.random() * 1000)}`;
   async function sendCommand(type, ids, label, name, json, minutes = 5) {
     if (!ids.length) { toast('연결된 기기가 없어요.'); return false; }
     try {
+      const by = auth.currentUser?.email || '보호자';
       for (const target of ids) {
-        const cmd = { type, target, minutes, by: auth.currentUser?.email || '보호자', time: Date.now() };
+        if (type === 'settings' && devices[target]?.inbox && json) {
+          // 바꾼 설정은 want 칸에 합쳐 넣음 (기기가 꺼져 있다 켜져도 적용됨)
+          await fs.setDoc(inboxDoc(target), { want: JSON.parse(json), wantBy: by, wantAt: Date.now() }, { merge: true });
+          continue;
+        }
+        const cmd = { type, target, minutes, by, time: Date.now() };
         if (json) cmd.json = json;
-        await fs.addDoc(fs.collection(db, `${fam}/commands`), cmd);
+        if (devices[target]?.inbox) await fs.setDoc(inboxDoc(target), { cmds: { [newCmdId()]: cmd } }, { merge: true });
+        else await fs.addDoc(fs.collection(db, `${fam}/commands`), cmd);
       }
-      toast(`${name || '모든 기기'}에 '${label}'을 보냈어요. 20초 안에 적용돼요.`);
+      const slow = ids.some((id) => devices[id]?.inbox);
+      toast(`${name || '모든 기기'}에 '${label}'을 보냈어요. ${slow ? '1분' : '20초'} 안에 적용돼요.`);
       return true;
     } catch (e) {
       toast('보내지 못했어요. 인터넷 연결을 확인해 주세요.');
       return false;
     }
+  }
+  // 옛 명령함 정리: 하루 넘게 남은 명령 지우기 (하루 한 번)
+  async function cleanOldCommands() {
+    try {
+      const key = 'todak_cmd_clean';
+      if (Date.now() - Number(localStorage.getItem(key) || 0) < 86400000) return;
+      localStorage.setItem(key, String(Date.now()));
+      const q = fs.query(fs.collection(db, `${fam}/commands`), fs.where('time', '<', Date.now() - 86400000), fs.limit(30));
+      const snap = await fs.getDocs(q);
+      await Promise.all(snap.docs.map((d) => fs.deleteDoc(d.ref)));
+    } catch (e) { /* 다음에 */ }
   }
   document.querySelectorAll('button[data-all]').forEach((b) => {
     b.onclick = () => {
@@ -287,6 +336,7 @@ async function start() {
     b.onclick = () => {
       days = Number(b.dataset.days);
       document.querySelectorAll('#daySeg button').forEach((x) => x.classList.toggle('on', x === b));
+      if (days > 2) loadOlder();
       renderRecords();
     };
   });
