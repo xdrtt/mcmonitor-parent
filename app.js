@@ -306,7 +306,7 @@ async function start() {
       ['volume', '볼륨 줄임', (e) => e.kind === 'volume'],
       ['break', '쉬는 시간', (e) => e.kind === 'break' || e.kind === 'calm'],
       ['youtube', '배속·막은 영상', (e) => e.kind === 'speed' || e.kind === 'block'],
-      ['install', '새 앱 설치', (e) => e.kind === 'install']
+      ['install', '새 앱 설치·삭제', (e) => e.kind === 'install' || e.kind === 'uninstall']
     ];
     const g = $('sumGrid');
     g.replaceChildren();
@@ -392,8 +392,8 @@ async function start() {
   }
 
   const KIND = {
-    event: '🎬 소리 감지 · 영상 저장', volume: '🔉 볼륨 줄임', calm: '▶ 좋아하는 영상으로 바꿈',
-    break: '🌙 쉬는 시간', speed: '⏩ 빨리 감기 막음', install: '★ 새 앱 설치', block: '⏭ 막은 영상 건너뜀', report: '📋 Claude 리포트 도착'
+    event: '🎬 소리 감지 · 영상 저장', volume: '🔉 볼륨 줄임', calm: '▶ 좋아하는 영상으로 바꿈 (예전 기능)',
+    break: '🌙 쉬는 시간', speed: '⏩ 빨리 감기 막음', install: '★ 새 앱 설치', uninstall: '🗑 앱 삭제', block: '⏭ 막은 영상 건너뜀', report: '📋 Claude 리포트 도착'
   };
 
   // 영상 제목 한 줄 + [막기]/[풀기]
@@ -492,9 +492,10 @@ async function start() {
       let text = e.kind === 'burst' ? `🔊 ${e.label}` : (KIND[e.kind] || e.kind);
       if (e.kind === 'volume') text += ` → ${e.label}`;
       if (e.kind === 'speed') text += ` (${e.label})`;
-      if (e.kind === 'install') text += `: ${e.app}`;
+      if (e.kind === 'install' || e.kind === 'uninstall') text += `: ${e.app}`;
+      if (e.kind === 'install' && e.label) text += ` (${e.label})`;
       d.append(t, el('div', 'm', text));
-      const extra = [e.kind !== 'install' ? e.app : '', e.kind === 'block' || e.kind === 'speed' ? '' : (e.title || '')].filter(Boolean);
+      const extra = [e.kind !== 'install' && e.kind !== 'uninstall' ? e.app : '', e.kind === 'block' || e.kind === 'speed' ? '' : (e.title || '')].filter(Boolean);
       if (extra.length) d.append(el('div', 'muted', extra.join(' · ')));
       if (e.kind === 'speed' && e.title) d.append(titleRow(e.title, null));
       if (e.kind === 'block' && e.label) d.append(titleRow(e.label, null));
@@ -622,12 +623,12 @@ async function start() {
       if (e.kind === 'volume') text += ` → ${e.label}`;
       if (e.kind === 'break' && e.detail) text += ` ${e.detail}`;
       if (e.kind === 'speed') text += ` (${e.label})`;
-      if (e.kind === 'install') text += `: ${e.app}`;
+      if (e.kind === 'install' || e.kind === 'uninstall') text += `: ${e.app}`;
       if (e.kind === 'burst' && e.level !== undefined) text += ` · 크기 ${e.level}`;
       const m = el('div', 'm', text);
       d.append(t, m);
       const extra = [];
-      if (e.app && e.kind !== 'install') extra.push(e.app);
+      if (e.app && e.kind !== 'install' && e.kind !== 'uninstall') extra.push(e.app);
       if ((e.kind === 'event' || e.kind === 'burst') && e.detail) extra.push(e.detail);
       if (e.kind === 'install' && e.label) extra.push(e.label);
       if (e.kind === 'block' && e.detail) extra.push(e.detail);
@@ -672,7 +673,7 @@ async function start() {
   const PRESET_HELP = [
     '기록과 영상만 남기고, 아무것도 바꾸지 않아요.',
     '소리 지를 때마다 볼륨을 단계별로 줄이고, 조용해지면 서서히 되돌려요.',
-    '볼륨을 줄이고, 짧은 시간에 여러 번 지르면 좋아하는 영상 → 쉬는 시간으로 이어져요.'
+    '볼륨을 줄이고, 짧은 시간에 여러 번 지르면 쉬는 시간이 시작돼요.'
   ];
   const PRESET_NAME = ['기록만', '볼륨 줄이기', '+ 쉬는 시간'];
   const markDirty = (...keys) => {
