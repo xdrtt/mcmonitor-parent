@@ -111,6 +111,9 @@
   .sbtn { flex:none; border:0; border-radius:10px; padding:7px 12px; font:inherit; font-size:13px; font-weight:600; background:var(--soft); color:var(--text); cursor:pointer; }
   .sbtn.on { background:var(--brand); color:#fff; }
   .sbtn.danger { background:var(--bad-bg); color:var(--bad); }
+  .wordchips { display:flex; flex-wrap:wrap; gap:6px; }
+  .wchip { display:inline-flex; align-items:center; gap:2px; font-size:13px; padding:5px 6px 5px 11px; border-radius:99px; background:var(--soft); color:var(--text); }
+  .wchip button { border:0; background:none; color:var(--muted); font-size:15px; padding:0 5px; cursor:pointer; }
   .marks { display:flex; gap:6px; margin-top:8px; align-items:center; }
   .tokstate { font-size:14px; font-weight:600; padding:10px 12px; border-radius:12px; margin-top:6px; }
   .tokstate.ok { background:var(--ok-bg); color:var(--ok); }
@@ -192,6 +195,7 @@
         <div class="seg" id="daySeg"><button data-days="1" class="on">오늘</button><button data-days="7">최근 7일</button></div>
         <div class="seg" id="devSeg" style="margin-top:6px"></div>
         <div class="grid" id="sumGrid"></div>
+          <p id="dupLine" class="muted" style="margin:6px 0 0"></p>
         <div id="catList" class="catlist hidden"></div>
         <p class="muted" id="otherLine" style="margin:10px 0 0"></p>
 
@@ -275,8 +279,18 @@
 
       <section class="card">
         <h2>막은 동영상</h2>
-        <p class="muted" style="margin-top:0">이 영상이 나오면 다음 영상으로 넘기고, 넘길 수 없으면 멈춰요. 모든 기기에 바로 적용돼요. 기록 탭의 [막기]로 추가해요.</p>
-        <div id="blockList"></div>
+        <p class="muted" style="margin-top:0">해당하는 영상이 나오면 다음 영상으로 넘기고, 넘길 수 없으면 멈춰요. 바꾸면 10분 안에 모든 기기에 적용돼요.</p>
+        <h3>시각 자극 영상 자동 막기</h3>
+        <p class="muted" style="margin:0 0 6px">제목이나 채널 이름에 이 단어가 들어 있으면 막아요. 띄어쓰기·대소문자는 상관없어요.</p>
+        <div id="blockWords" class="wordchips"></div>
+        <div class="row" style="margin-top:6px"><input id="blockWordIn" class="full" placeholder="단어 더하기 (예: g major)" style="flex:1"><button id="blockWordAdd" class="btn">더하기</button></div>
+        <h3>막는 채널</h3>
+        <div id="blockChannels" class="wordchips"></div>
+        <div class="row" style="margin-top:6px"><input id="blockChIn" class="full" placeholder="채널 이름 (예: Ryer Sky)" style="flex:1"><button id="blockChAdd" class="btn">더하기</button></div>
+        <div class="li"><div class="lab">제목이 날짜뿐인 영상, 'G Major'류 편집 막기<div class="muted">예: October 4, 2026 · Number g Major · U Major</div></div><label class="switch"><input type="checkbox" id="blockPatterns"><span></span></label></div>
+        <h3>막은 영상</h3>
+        <div class="row" style="margin-top:0"><input id="blockTitleIn" class="full" placeholder="영상 제목 그대로 넣기" style="flex:1"><button id="blockTitleAdd" class="btn">막기</button></div>
+        <div id="blockList" style="margin-top:6px"></div>
       </section>
 
       <details class="card" id="advCard">

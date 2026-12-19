@@ -68,6 +68,11 @@ async function start() {
   let devFilter = 'all';
   let tab = 'home';
   let blockTitles = [];
+  // 시각 자극 '이펙트' 편집 영상 (보호자님이 알려 준 영상에서 모은 표시 단어, 아이 앱 기본값과 같음)
+  const DEFAULT_WORDS = ['effects', 'effect', 'fx', 'csupo', 'klasky', 'preview 2', 'sponsored by', 'hypercubed',
+    'in confusion', 'low voice', 'crying effect', 'avs edit', 'deepfake', 'mokou', 'vocoded', 'more mobile', 'i killed'];
+  const DEFAULT_CHANNELS = ['Ryer Sky', 'The Tseh Show', 'Bryam Vergara'];
+  let blockWords = [...DEFAULT_WORDS], blockChannels = [...DEFAULT_CHANNELS], blockPatterns = true;
   let showAll = false;
   let catOpen = null; // 요약 칸을 눌러 펼친 종류
   const isQuietLabel = (l) => !!l && !['소리 지름', '울음', '미분류'].includes(l); // 하나하나 볼 필요 없는 소리
@@ -119,8 +124,13 @@ async function start() {
     }, () => { $('events').innerHTML = '<p class="err">기록을 불러오지 못했어요. (Firebase 하루 한도를 넘었으면 오후 4~5시에 풀려요)</p>'; }));
     cleanOldCommands();
     unsub.push(fs.onSnapshot(fs.doc(db, `${fam}/config/block`), (snap) => {
-      const t = snap.exists() ? String(snap.data().titles || '') : '';
-      blockTitles = t.split('\n').map((x) => x.trim()).filter(Boolean);
+      const d = snap.exists() ? snap.data() : {};
+      const lines = (v) => String(v || '').split('\n').map((x) => x.trim()).filter(Boolean);
+      blockTitles = lines(d.titles);
+      // 단어·채널·규칙이 아직 저장된 적 없으면 아이 앱과 같은 기본값
+      blockWords = d.words === undefined ? [...DEFAULT_WORDS] : lines(d.words);
+      blockChannels = d.channels === undefined ? [...DEFAULT_CHANNELS] : lines(d.channels);
+      blockPatterns = d.patterns === undefined ? true : String(d.patterns) !== '0';
       renderBlockList();
       renderRecords();
     }, () => {}));
@@ -365,7 +375,19 @@ async function start() {
     // 요약
     const from = new Date(); from.setHours(0, 0, 0, 0); from.setDate(from.getDate() - (days - 1));
     const inRange = events.filter((e) => Number(e.time) >= from.getTime() && (devFilter === 'all' || e.deviceId === devFilter));
-    const cnt = (f) => inRange.filter(f).length;
+    // 폰과 태블릿이 같은 방에서 같은 소리를 2초 안에 함께 기록하면 한 번으로 센다 (전체 보기일 때)
+    const merged = (list) => {
+      if (devFilter !== 'all') return list;
+      const keep = [];
+      for (const e of [...list].sort((a, b) => Number(a.time) - Number(b.time))) {
+        if (keep.some((x) => x.deviceId !== e.deviceId && Math.abs(Number(x.time) - Number(e.time)) <= 2000)) continue;
+        keep.push(e);
+      }
+      return keep;
+    };
+    const DEDUPE = new Set(['distress', 'positive']);
+    const pick = (key, f) => (DEDUPE.has(key) ? merged(inRange.filter(f)) : inRange.filter(f));
+    let dupN = 0;
     const stats = [
       ['distress', '소리 지름·울음', isDistress],
       ['positive', '웃음·신남', (e) => e.kind === 'burst' && (e.label === '웃음' || e.label === '신남')],
@@ -377,14 +399,16 @@ async function start() {
     const g = $('sumGrid');
     g.replaceChildren();
     for (const [key, k, f] of stats) {
-      const n = cnt(f);
+      const n = pick(key, f).length;
+      if (key === 'distress') dupN = inRange.filter(f).length - n;
       const d = el('button', `stat${catOpen === key ? ' on' : ''}`);
       d.append(el('span', '', k), el('b', '', n));
       d.onclick = () => { catOpen = catOpen === key ? null : key; renderRecords(); };
       g.append(d);
     }
     const open = stats.find(([key]) => key === catOpen);
-    renderCat(open ? { title: open[1], list: inRange.filter(open[2]) } : null);
+    renderCat(open ? { title: open[1], list: pick(open[0], open[2]) } : null);
+    $('dupLine').textContent = dupN > 0 ? `폰과 태블릿이 같은 소리를 함께 기록한 ${dupN}번은 한 번으로 셌어요.` : '';
     // 그 외 큰 소리: 아이 앱이 날짜별 숫자로만 보낸 것 + 예전에 하나씩 기록된 것
     const other = {};
     const dayKeys = [];
@@ -473,21 +497,75 @@ async function start() {
     r.append(b);
     return r;
   }
-  async function saveBlock(list) {
+  // 단어·채널·규칙은 함께 저장 (합치기: 다른 칸은 그대로)
+  async function saveBlockCfg(extra) {
     try {
-      await fs.setDoc(fs.doc(db, `${fam}/config/block`), { titles: list.join('\n'), by: auth.currentUser?.email || '', time: Date.now() });
+      await fs.setDoc(fs.doc(db, `${fam}/config/block`), {
+        words: blockWords.join('\n'), channels: blockChannels.join('\n'), patterns: blockPatterns ? '1' : '0',
+        ...extra, by: auth.currentUser?.email || '', time: Date.now()
+      }, { merge: true });
       return true;
     } catch (e) { toast('저장하지 못했어요. 인터넷 연결을 확인해 주세요.'); return false; }
   }
+  const saveBlock = (list) => saveBlockCfg({ titles: list.join('\n') });
   async function toggleBlock(title) {
     if (isBlocked(title)) {
       if (await saveBlock(blockTitles.filter((b) => normTitle(b) !== normTitle(title)))) toast('막기를 풀었어요.');
     } else {
-      if (!confirm(`이 영상을 막을까요?\n\n${title}\n\n나오면 다음 영상으로 넘기거나 멈춰요. 1분 안에 모든 기기에 적용돼요.`)) return;
-      if (await saveBlock([...blockTitles, title])) toast('막았어요. 1분 안에 모든 기기에 적용돼요.');
+      if (!confirm(`이 영상을 막을까요?\n\n${title}\n\n나오면 다음 영상으로 넘기거나 멈춰요. 10분 안에 모든 기기에 적용돼요.`)) return;
+      if (await saveBlock([...blockTitles, title])) toast('막았어요. 10분 안에 모든 기기에 적용돼요.');
     }
   }
+  function renderChips(boxId, list, onRemove) {
+    const box = $(boxId);
+    box.replaceChildren();
+    if (!list.length) { box.append(el('span', 'muted', '없어요')); return; }
+    for (const w of list) {
+      const ch = el('span', 'wchip', w);
+      const x = el('button', '', '×');
+      x.setAttribute('aria-label', `${w} 빼기`);
+      x.onclick = () => onRemove(w);
+      ch.append(x);
+      box.append(ch);
+    }
+  }
+  const sameWord = (a, b) => a.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') === b.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  $('blockWordAdd').onclick = async () => {
+    const w = $('blockWordIn').value.trim();
+    if (w.replace(/[^\p{L}\p{N}]/gu, '').length < 2) { toast('두 글자 이상 넣어 주세요.'); return; }
+    if (blockWords.some((x) => sameWord(x, w))) { toast('이미 있어요.'); return; }
+    blockWords = [...blockWords, w];
+    if (await saveBlockCfg({})) { $('blockWordIn').value = ''; toast(`'${w}'이 들어간 영상을 막아요. 10분 안에 적용돼요.`); }
+  };
+  $('blockChAdd').onclick = async () => {
+    const w = $('blockChIn').value.trim();
+    if (!w) return;
+    if (blockChannels.some((x) => sameWord(x, w))) { toast('이미 있어요.'); return; }
+    blockChannels = [...blockChannels, w];
+    if (await saveBlockCfg({})) { $('blockChIn').value = ''; toast(`'${w}' 채널을 막아요. 10분 안에 적용돼요.`); }
+  };
+  $('blockTitleAdd').onclick = async () => {
+    const t = $('blockTitleIn').value.trim();
+    if (!t) return;
+    if (isBlocked(t)) { toast('이미 막았어요.'); return; }
+    if (await saveBlock([...blockTitles, t])) { $('blockTitleIn').value = ''; toast('막았어요. 10분 안에 모든 기기에 적용돼요.'); }
+  };
+  $('blockPatterns').onchange = async (ev) => {
+    blockPatterns = ev.target.checked;
+    if (await saveBlockCfg({})) toast(blockPatterns ? '날짜 제목·Major 편집 영상을 막아요.' : '날짜 제목·Major 편집 막기를 껐어요.');
+  };
   function renderBlockList() {
+    renderChips('blockWords', blockWords, async (w) => {
+      if (!confirm(`'${w}' 단어 막기를 뺄까요?`)) return;
+      blockWords = blockWords.filter((x) => x !== w);
+      if (await saveBlockCfg({})) toast('뺐어요.');
+    });
+    renderChips('blockChannels', blockChannels, async (w) => {
+      if (!confirm(`'${w}' 채널 막기를 뺄까요?`)) return;
+      blockChannels = blockChannels.filter((x) => x !== w);
+      if (await saveBlockCfg({})) toast('뺐어요.');
+    });
+    $('blockPatterns').checked = blockPatterns;
     const box = $('blockList');
     box.replaceChildren();
     if (!blockTitles.length) { box.append(el('p', 'muted', '막은 영상이 없어요.')); return; }
