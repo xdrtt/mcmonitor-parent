@@ -505,6 +505,11 @@ async function start() {
         await fs.updateDoc(fs.doc(db, `${fam}/events/${x.id}`), { mark: val, markedBy: auth.currentUser?.email || '' });
         x.mark = val;
       }
+      // 영상을 보는 중에는 목록을 다시 그리지 않으므로, 누른 버튼만 바로 바꿔 준다
+      for (const x of pair ? [e, pair] : [e]) {
+        document.querySelectorAll(`button[data-mark-id="${x.id}"]`).forEach((b) => b.classList.toggle('on', b.dataset.markVal === val));
+      }
+      if (val) toast(val === 'yes' ? '맞음으로 표시했어요.' : '아님으로 표시했어요.');
       renderRecords();
     } catch (err) { toast('저장하지 못했어요.'); }
   }
@@ -718,6 +723,8 @@ async function start() {
         mk.append(el('span', 'muted', '정말 소리 지름이었나요?'));
         for (const [v, label] of [['yes', '맞음'], ['no', '아님']]) {
           const b = el('button', e.mark === v ? 'sbtn on' : 'sbtn', label);
+          b.dataset.markId = e.id;
+          b.dataset.markVal = v;
           b.onclick = () => setMark(e, v);
           mk.append(b);
         }
