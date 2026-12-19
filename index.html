@@ -117,6 +117,7 @@
   .susp:first-child { border-top:0; }
   .susp .nm { font-weight:700; }
   .susp ul { margin:4px 0 6px 18px; padding:0; color:var(--muted); font-size:13px; }
+  .ctag { font-style:normal; font-size:11px; padding:1px 6px; margin-left:4px; border-radius:99px; background:var(--warn-bg); color:var(--warn); }
   .wchip button { border:0; background:none; color:var(--muted); font-size:15px; padding:0 5px; cursor:pointer; }
   .marks { display:flex; gap:6px; margin-top:8px; align-items:center; }
   .tokstate { font-size:14px; font-weight:600; padding:10px 12px; border-radius:12px; margin-top:6px; }
@@ -289,19 +290,29 @@
         <h2>막은 동영상</h2>
         <p class="muted" style="margin-top:0">막은 채널·영상이 나오면 다음 영상으로 넘기고, 넘길 수 없으면 멈춰요. 바꾸면 10분 안에 모든 기기에 적용돼요.</p>
         <h3 id="suspectHead">🔎 확인해 볼 채널</h3>
-        <p class="muted" style="margin:0 0 6px">아이가 본 영상 중 시각 자극 '이펙트' 편집 영상처럼 보이는 채널이에요. 자동으로 막지 않아요. 보고 정해 주세요.</p>
+        <p class="muted" style="margin:0 0 6px">아이가 본 영상 중 시각 자극 '이펙트' 편집 영상처럼 보이지만 확실하지 않은 채널이에요. 보고 정해 주세요.</p>
         <div id="suspectList"></div>
+        <div class="li"><div class="lab">이상 채널 자동 막기<div class="muted">채널 이름에 표시가 있거나, 같은 채널에서 이상 영상이 2개 넘게 나오거나, 'U Major'류 편집이면 바로 막아요. 보호 채널은 막지 않아요.</div></div><label class="switch"><input type="checkbox" id="blockAutoOn"><span></span></label></div>
         <h3>막은 채널</h3>
+        <p class="muted" style="margin:0 0 6px"><em class="ctag">자동</em> 표시는 자동으로 막은 채널이에요. ×로 풀면 다시 자동으로 막지 않아요.</p>
         <div id="blockChannels" class="wordchips"></div>
         <div class="row" style="margin-top:6px"><input id="blockChIn" class="full" placeholder="채널 이름 직접 넣기" style="flex:1"><button id="blockChAdd" class="btn">막기</button></div>
         <h3>막은 영상</h3>
         <div class="row" style="margin-top:0"><input id="blockTitleIn" class="full" placeholder="영상 제목 그대로 넣기" style="flex:1"><button id="blockTitleAdd" class="btn">막기</button></div>
         <div id="blockList" style="margin-top:6px"></div>
         <details style="margin-top:12px"><summary class="muted">이상 채널을 찾는 기준</summary>
-          <p class="muted" style="margin:6px 0">제목이나 채널 이름에 이 단어가 들어 있으면 '확인해 볼 채널'로 알려 드려요 (막지는 않아요).</p>
+          <p class="muted" style="margin:6px 0">제목이나 채널 이름에 이 단어가 들어 있으면 이상 채널로 봐요.</p>
           <div id="blockWords" class="wordchips"></div>
-          <div class="row" style="margin-top:6px"><input id="blockWordIn" class="full" placeholder="단어 더하기 (예: g major)" style="flex:1"><button id="blockWordAdd" class="btn">더하기</button></div>
+          <div class="row" style="margin-top:6px"><input id="blockWordIn" class="full" placeholder="단어 더하기 (예: effects)" style="flex:1"><button id="blockWordAdd" class="btn">더하기</button></div>
           <div class="li"><div class="lab">제목이 날짜뿐인 영상, 'G Major'류 편집도 찾기<div class="muted">예: October 4, 2026 · Number g Major · U Major</div></div><label class="switch"><input type="checkbox" id="blockPatterns"><span></span></label></div>
+          <h3>자동으로 배운 단어 <span class="muted" id="learnedUpdated" style="font-weight:400;font-size:12px"></span></h3>
+          <p class="muted" style="margin:0 0 6px">매일 밤 막은 채널과 정상 채널 제목을 비교해서 배워요. 이 단어만으로는 막지 않고 알려 드려요. ×로 빼면 다시 배우지 않아요.</p>
+          <div id="learnedWords" class="wordchips"></div>
+          <h3>보호 채널</h3>
+          <p class="muted" style="margin:0 0 6px">여기 있는 채널은 자동으로 막지 않아요 (이름 일부만 맞아도).</p>
+          <div id="blockProtect" class="wordchips"></div>
+          <div class="row" style="margin-top:6px"><input id="blockProtectIn" class="full" placeholder="채널 이름 넣기" style="flex:1"><button id="blockProtectAdd" class="btn">더하기</button></div>
+          <div class="hidden" style="margin-top:8px"><p class="muted" style="margin:0 0 6px">아이가 오래 본 채널이에요. ＋를 누르면 보호 채널로 넣어요.</p><div id="learnedProtect" class="wordchips"></div></div>
         </details>
       </section>
 

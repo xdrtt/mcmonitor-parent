@@ -83,6 +83,10 @@ async function start() {
     { channel: 'Kids songs', titles: ['shape song more mobile++++ effect'], reason: '보호자님이 보낸 영상 (채널 이름이 흔해서 다른 영상도 확인해 보세요)' }
   ];
   let blockWords = [...DEFAULT_WORDS], blockChannels = [], blockPatterns = true, blockDismissed = [];
+  // 자동 막기: 아이 앱이 확실한 이상 채널을 autoChannels에 더함 (보호 채널은 빼고)
+  const DEFAULT_PROTECT = ['AniBox', '뽀로로', 'Pororo', '아이쿠', 'IKOOO', 'Cocomelon', 'Peppa', '페파피그', 'Sonic Central', 'Nintendo', '브레드이발소', '타요', 'Tayo', '핑크퐁', 'Pinkfong'];
+  let blockAuto = [], blockProtect = [...DEFAULT_PROTECT], blockAutoOn = true, blockUnlearn = [];
+  let learned = null; // 밤 분석이 배운 기준 (todak-data/patterns/learned.json)
   let suspects = {};
   let showAll = false;
   let catOpen = null; // 요약 칸을 눌러 펼친 종류
@@ -143,6 +147,10 @@ async function start() {
       blockChannels = lines(d.channels);
       blockPatterns = d.patterns === undefined ? true : String(d.patterns) !== '0';
       blockDismissed = lines(d.dismissed);
+      blockAuto = lines(d.autoChannels);
+      blockProtect = d.protect === undefined ? [...DEFAULT_PROTECT] : lines(d.protect);
+      blockAutoOn = d.autoBlock === undefined ? true : String(d.autoBlock) !== '0';
+      blockUnlearn = lines(d.unlearn);
       renderSuspects();
       renderBlockList();
       renderRecords();
@@ -155,6 +163,7 @@ async function start() {
     unsub.push(fs.onSnapshot(fs.doc(db, `${fam}/config/data`), (snap) => {
       dataDoc = snap.exists() ? snap.data() : null;
       renderDataState();
+      loadLearned();
     }, () => {}));
     unsub.push(fs.onSnapshot(fs.query(fs.collection(db, `${fam}/reports`), fs.orderBy('date', 'desc'), fs.limit(14)), (snap) => {
       reports = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -411,7 +420,7 @@ async function start() {
       ['positive', '웃음·신남', (e) => e.kind === 'burst' && (e.label === '웃음' || e.label === '신남')],
       ['volume', '볼륨 줄임', (e) => e.kind === 'volume'],
       ['break', '쉬는 시간', (e) => e.kind === 'break' || e.kind === 'calm'],
-      ['youtube', '배속·막은 영상', (e) => e.kind === 'speed' || e.kind === 'block'],
+      ['youtube', '배속·막은 영상', (e) => e.kind === 'speed' || e.kind === 'block' || e.kind === 'autoblock'],
       ['install', '새 앱 설치·삭제', (e) => e.kind === 'install' || e.kind === 'uninstall']
     ];
     const g = $('sumGrid');
@@ -501,7 +510,7 @@ async function start() {
 
   const KIND = {
     event: '🎬 소리 감지 · 영상 저장', volume: '🔉 볼륨 줄임', calm: '▶ 좋아하는 영상으로 바꿈 (예전 기능)',
-    break: '🌙 쉬는 시간', speed: '⏩ 빨리 감기 막음', install: '★ 새 앱 설치', uninstall: '🗑 앱 삭제', block: '⏭ 막은 영상 건너뜀', suspect: '🔎 확인해 볼 채널 발견', report: '📋 Claude 리포트 도착'
+    break: '🌙 쉬는 시간', speed: '⏩ 빨리 감기 막음', install: '★ 새 앱 설치', uninstall: '🗑 앱 삭제', block: '⏭ 막은 영상 건너뜀', suspect: '🔎 확인해 볼 채널 발견', autoblock: '🚫 이상 채널 자동 막기', report: '📋 Claude 리포트 도착'
   };
 
   // 영상 제목 한 줄 + [막기]/[풀기]
@@ -520,7 +529,8 @@ async function start() {
     try {
       await fs.setDoc(fs.doc(db, `${fam}/config/block`), {
         words: blockWords.join('\n'), channels: blockChannels.join('\n'), patterns: blockPatterns ? '1' : '0',
-        dismissed: blockDismissed.join('\n'),
+        dismissed: blockDismissed.join('\n'), protect: blockProtect.join('\n'),
+        autoBlock: blockAutoOn ? '1' : '0', unlearn: blockUnlearn.join('\n'),
         ...extra, by: auth.currentUser?.email || '', time: Date.now()
       }, { merge: true });
       return true;
@@ -535,12 +545,14 @@ async function start() {
       if (await saveBlock([...blockTitles, title])) toast('막았어요. 10분 안에 모든 기기에 적용돼요.');
     }
   }
-  function renderChips(boxId, list, onRemove) {
+  function renderChips(boxId, list, onRemove, tagOf) {
     const box = $(boxId);
     box.replaceChildren();
     if (!list.length) { box.append(el('span', 'muted', '없어요')); return; }
     for (const w of list) {
       const ch = el('span', 'wchip', w);
+      const tag = tagOf ? tagOf(w) : '';
+      if (tag) { ch.classList.add('auto'); ch.append(el('em', 'ctag', tag)); }
       const x = el('button', '', '×');
       x.setAttribute('aria-label', `${w} 빼기`);
       x.onclick = () => onRemove(w);
@@ -574,6 +586,60 @@ async function start() {
     blockPatterns = ev.target.checked;
     if (await saveBlockCfg({})) toast(blockPatterns ? '날짜 제목·Major 편집도 찾아요.' : '날짜 제목·Major 편집은 찾지 않아요.');
   };
+  $('blockAutoOn').onchange = async (ev) => {
+    blockAutoOn = ev.target.checked;
+    if (await saveBlockCfg({})) toast(blockAutoOn ? '확실한 이상 채널은 자동으로 막아요.' : '자동으로 막지 않고 알려만 드려요.');
+  };
+  $('blockProtectAdd').onclick = async () => {
+    const w = $('blockProtectIn').value.trim();
+    if (!w) return;
+    if (blockProtect.some((x) => sameWord(x, w))) { toast('이미 있어요.'); return; }
+    blockProtect = [...blockProtect, w];
+    if (await saveBlockCfg({})) { $('blockProtectIn').value = ''; toast(`'${w}'는 자동으로 막지 않아요.`); }
+  };
+  // 밤 분석이 배운 기준 읽기 (보관함 토큰으로, 하루 한 번 바뀜)
+  let learnedLoadedAt = 0;
+  async function loadLearned(force) {
+    const tok = dataDoc && dataDoc.githubToken;
+    if (!tok || (!force && Date.now() - learnedLoadedAt < 30 * 60_000)) { renderLearned(); return; }
+    learnedLoadedAt = Date.now();
+    try {
+      const r = await fetch(`https://api.github.com/repos/${DATA_REPO}/contents/patterns/learned.json`, {
+        headers: { Authorization: `Bearer ${tok}`, Accept: 'application/vnd.github.raw+json' }, cache: 'no-store' });
+      learned = r.status === 200 ? await r.json() : (r.status === 404 ? { words: [], protect: [] } : learned);
+    } catch (e) { /* 다음에 다시 */ }
+    renderLearned();
+  }
+  function renderLearned() {
+    const box = $('learnedWords');
+    if (!box) return;
+    const words = ((learned && learned.words) || []).filter((w) => !inList(blockUnlearn, w));
+    const prot = ((learned && learned.protect) || []).filter((w) => !inList(blockProtect, w));
+    const ev = (learned && learned.evidence) || {};
+    if (!learned) { box.replaceChildren(el('span', 'muted', (dataDoc && dataDoc.githubToken) ? '불러오는 중…' : '보관함 토큰이 있어야 보여요.')); }
+    else renderChips('learnedWords', words, async (w) => {
+      const ex = (ev[w] || []).slice(0, 2).join('\n');
+      if (!confirm(`'${w}'를 기준에서 뺄까요?${ex ? `\n\n배운 근거:\n${ex}` : ''}\n\n빼면 다시 배우지 않아요.`)) return;
+      blockUnlearn = [...blockUnlearn.filter((x) => ckey(x) !== ckey(w)), w];
+      if (await saveBlockCfg({})) toast('뺐어요. 다시 배우지 않아요.');
+    }, (w) => ((learned.newWords || []).includes(w) ? '새로' : ''));
+    const pbox = $('learnedProtect');
+    show(pbox.parentElement, prot.length > 0);
+    pbox.replaceChildren();
+    for (const w of prot) {
+      const ch = el('span', 'wchip', w);
+      const b = el('button', '', '＋');
+      b.setAttribute('aria-label', `${w} 보호 채널로`);
+      b.onclick = async () => {
+        blockProtect = [...blockProtect, w];
+        if (await saveBlockCfg({})) toast(`'${w}'를 보호 채널로 넣었어요.`);
+      };
+      ch.append(b);
+      pbox.append(ch);
+    }
+    const up = $('learnedUpdated');
+    if (up) up.textContent = learned && learned.updated ? `마지막 분석 ${learned.updated}` : '';
+  }
   const ckey = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
   const inList = (list, ch) => list.some((x) => ckey(x) === ckey(ch));
   async function blockChannel(ch) {
@@ -600,7 +666,7 @@ async function start() {
       map[k] = { channel: d.channel, titles: prev ? [...new Set([...titles, ...prev.titles])] : titles,
         reason: d.reason || '', count: Number(d.count || titles.length), lastAt: Number(d.lastAt || 0), device: d.device || '', app: d.app || '' };
     }
-    return Object.values(map).filter((x) => !inList(blockChannels, x.channel) && !inList(blockDismissed, x.channel))
+    return Object.values(map).filter((x) => !inList(blockChannels, x.channel) && !inList(blockAuto, x.channel) && !inList(blockDismissed, x.channel))
       .sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0));
   }
   function renderSuspects() {
@@ -645,11 +711,27 @@ async function start() {
       blockWords = blockWords.filter((x) => x !== w);
       if (await saveBlockCfg({})) toast('뺐어요.');
     });
-    renderChips('blockChannels', blockChannels, async (w) => {
+    // 자동으로 막은 채널: 풀면 '괜찮은 채널'로 기억해서 다시 자동으로 막지 않음
+    const autoOnly = blockAuto.filter((x) => !inList(blockChannels, x) && !inList(blockDismissed, x));
+    renderChips('blockChannels', [...blockChannels, ...autoOnly], async (w) => {
+      if (inList(autoOnly, w)) {
+        if (!confirm(`'${w}'는 자동으로 막은 채널이에요. 풀까요?\n\n풀면 앞으로 이 채널은 자동으로 막지 않아요.`)) return;
+        blockAuto = blockAuto.filter((x) => ckey(x) !== ckey(w));
+        blockDismissed = [...blockDismissed.filter((x) => ckey(x) !== ckey(w)), w];
+        if (await saveBlockCfg({ autoChannels: blockAuto.join('\n') })) toast('풀었어요. 다시 자동으로 막지 않아요.');
+        return;
+      }
       if (!confirm(`'${w}' 채널 막기를 풀까요?`)) return;
       blockChannels = blockChannels.filter((x) => x !== w);
       if (await saveBlockCfg({})) toast('뺐어요.');
+    }, (w) => inList(autoOnly, w) ? '자동' : '');
+    $('blockAutoOn').checked = blockAutoOn;
+    renderChips('blockProtect', blockProtect, async (w) => {
+      if (!confirm(`'${w}'를 보호 채널에서 뺄까요?\n\n빼면 이상해 보일 때 자동으로 막힐 수 있어요.`)) return;
+      blockProtect = blockProtect.filter((x) => x !== w);
+      if (await saveBlockCfg({})) toast('뺐어요.');
     });
+    renderLearned();
     $('blockPatterns').checked = blockPatterns;
     const box = $('blockList');
     box.replaceChildren();
@@ -733,7 +815,7 @@ async function start() {
       if (extra.length) d.append(el('div', 'muted', extra.join(' · ')));
       if (e.kind === 'speed' && e.title) d.append(titleRow(e.title, null));
       if (e.kind === 'block' && e.label) d.append(titleRow(e.label, null));
-      else if (e.kind === 'suspect' && e.title) d.append(el('div', 'muted', `영상: ${e.title}`));
+      else if ((e.kind === 'suspect' || e.kind === 'autoblock') && e.title) d.append(el('div', 'muted', `영상: ${e.title}`));
       if (['burst', 'volume', 'event', 'calm', 'break'].includes(e.kind)) {
         const clip = clipFor(e);
         if (clip) {
@@ -867,7 +949,7 @@ async function start() {
       if ((e.kind === 'event' || e.kind === 'burst') && e.detail) extra.push(e.detail);
       if (e.kind === 'install' && e.label) extra.push(e.label);
       if (e.kind === 'block' && e.detail) extra.push(e.detail);
-      if (e.kind === 'suspect') extra.push(`채널: ${e.label}`, e.detail || '');
+      if (e.kind === 'suspect' || e.kind === 'autoblock') extra.push(`채널: ${e.label}`, e.detail || '');
       if (extra.length) d.append(el('div', 'muted', extra.join(' · ')));
       if (e.kind === 'block' && e.label) d.append(titleRow(e.label, null));
       else if ((e.kind === 'burst' || e.kind === 'event' || e.kind === 'speed') && e.title) d.append(titleRow(e.title, null));
