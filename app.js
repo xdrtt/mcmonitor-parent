@@ -71,8 +71,19 @@ async function start() {
   // 시각 자극 '이펙트' 편집 영상 (보호자님이 알려 준 영상에서 모은 표시 단어, 아이 앱 기본값과 같음)
   const DEFAULT_WORDS = ['effects', 'effect', 'fx', 'csupo', 'klasky', 'preview 2', 'sponsored by', 'hypercubed',
     'in confusion', 'low voice', 'crying effect', 'avs edit', 'deepfake', 'mokou', 'vocoded', 'more mobile', 'i killed'];
-  const DEFAULT_CHANNELS = ['Ryer Sky', 'The Tseh Show', 'Bryam Vergara'];
-  let blockWords = [...DEFAULT_WORDS], blockChannels = [...DEFAULT_CHANNELS], blockPatterns = true;
+  // 보호자님이 보내 준 시각 자극 영상의 채널 (처음 '확인해 볼 채널' 목록에 보여 줌)
+  const SEED_SUSPECTS = [
+    { channel: 'Ryer Sky', titles: ['October 4, 2026', 'September 12, 2026'], reason: '보호자님이 보낸 영상 (제목이 날짜뿐)' },
+    { channel: 'James rexson effects', titles: ['Shape show intro effects in low voice + I killed x', 'Shape show intro effects in G major 16'], reason: '보호자님이 보낸 영상' },
+    { channel: 'The Tseh Show', titles: ['I am sega quad'], reason: '보호자님이 보낸 영상' },
+    { channel: 'Bryam Vergara', titles: ['49 shapes song'], reason: '보호자님이 보낸 영상' },
+    { channel: 'Kalaivani Raghavan', titles: ['The Shapes Show Intro U Major'], reason: '보호자님이 보낸 영상' },
+    { channel: 'Backwere', titles: ['I KILLED Dinosaur Train Theme Song'], reason: '보호자님이 보낸 영상' },
+    { channel: 'YakelsJaded', titles: ['Sonic 1 intro effects!'], reason: '보호자님이 보낸 영상' },
+    { channel: 'Kids songs', titles: ['shape song more mobile++++ effect'], reason: '보호자님이 보낸 영상 (채널 이름이 흔해서 다른 영상도 확인해 보세요)' }
+  ];
+  let blockWords = [...DEFAULT_WORDS], blockChannels = [], blockPatterns = true, blockDismissed = [];
+  let suspects = {};
   let showAll = false;
   let catOpen = null; // 요약 칸을 눌러 펼친 종류
   const isQuietLabel = (l) => !!l && !['소리 지름', '울음', '미분류'].includes(l); // 하나하나 볼 필요 없는 소리
@@ -129,10 +140,17 @@ async function start() {
       blockTitles = lines(d.titles);
       // 단어·채널·규칙이 아직 저장된 적 없으면 아이 앱과 같은 기본값
       blockWords = d.words === undefined ? [...DEFAULT_WORDS] : lines(d.words);
-      blockChannels = d.channels === undefined ? [...DEFAULT_CHANNELS] : lines(d.channels);
+      blockChannels = lines(d.channels);
       blockPatterns = d.patterns === undefined ? true : String(d.patterns) !== '0';
+      blockDismissed = lines(d.dismissed);
+      renderSuspects();
       renderBlockList();
       renderRecords();
+    }, () => {}));
+    unsub.push(fs.onSnapshot(fs.query(fs.collection(db, `${fam}/suspects`), fs.orderBy('lastAt', 'desc'), fs.limit(40)), (snap) => {
+      suspects = {};
+      snap.forEach((d) => { suspects[d.id] = d.data(); });
+      renderSuspects();
     }, () => {}));
     unsub.push(fs.onSnapshot(fs.doc(db, `${fam}/config/data`), (snap) => {
       dataDoc = snap.exists() ? snap.data() : null;
@@ -483,7 +501,7 @@ async function start() {
 
   const KIND = {
     event: '🎬 소리 감지 · 영상 저장', volume: '🔉 볼륨 줄임', calm: '▶ 좋아하는 영상으로 바꿈 (예전 기능)',
-    break: '🌙 쉬는 시간', speed: '⏩ 빨리 감기 막음', install: '★ 새 앱 설치', uninstall: '🗑 앱 삭제', block: '⏭ 막은 영상 건너뜀', report: '📋 Claude 리포트 도착'
+    break: '🌙 쉬는 시간', speed: '⏩ 빨리 감기 막음', install: '★ 새 앱 설치', uninstall: '🗑 앱 삭제', block: '⏭ 막은 영상 건너뜀', suspect: '🔎 확인해 볼 채널 발견', report: '📋 Claude 리포트 도착'
   };
 
   // 영상 제목 한 줄 + [막기]/[풀기]
@@ -502,6 +520,7 @@ async function start() {
     try {
       await fs.setDoc(fs.doc(db, `${fam}/config/block`), {
         words: blockWords.join('\n'), channels: blockChannels.join('\n'), patterns: blockPatterns ? '1' : '0',
+        dismissed: blockDismissed.join('\n'),
         ...extra, by: auth.currentUser?.email || '', time: Date.now()
       }, { merge: true });
       return true;
@@ -535,14 +554,15 @@ async function start() {
     if (w.replace(/[^\p{L}\p{N}]/gu, '').length < 2) { toast('두 글자 이상 넣어 주세요.'); return; }
     if (blockWords.some((x) => sameWord(x, w))) { toast('이미 있어요.'); return; }
     blockWords = [...blockWords, w];
-    if (await saveBlockCfg({})) { $('blockWordIn').value = ''; toast(`'${w}'이 들어간 영상을 막아요. 10분 안에 적용돼요.`); }
+    if (await saveBlockCfg({})) { $('blockWordIn').value = ''; toast(`'${w}'이 들어간 채널을 찾아 알려 드려요.`); }
   };
   $('blockChAdd').onclick = async () => {
     const w = $('blockChIn').value.trim();
     if (!w) return;
     if (blockChannels.some((x) => sameWord(x, w))) { toast('이미 있어요.'); return; }
     blockChannels = [...blockChannels, w];
-    if (await saveBlockCfg({})) { $('blockChIn').value = ''; toast(`'${w}' 채널을 막아요. 10분 안에 적용돼요.`); }
+    blockDismissed = blockDismissed.filter((x) => ckey(x) !== ckey(w));
+    if (await saveBlockCfg({})) { $('blockChIn').value = ''; toast(`'${w}' 채널을 막았어요. 10분 안에 적용돼요.`); }
   };
   $('blockTitleAdd').onclick = async () => {
     const t = $('blockTitleIn').value.trim();
@@ -552,16 +572,81 @@ async function start() {
   };
   $('blockPatterns').onchange = async (ev) => {
     blockPatterns = ev.target.checked;
-    if (await saveBlockCfg({})) toast(blockPatterns ? '날짜 제목·Major 편집 영상을 막아요.' : '날짜 제목·Major 편집 막기를 껐어요.');
+    if (await saveBlockCfg({})) toast(blockPatterns ? '날짜 제목·Major 편집도 찾아요.' : '날짜 제목·Major 편집은 찾지 않아요.');
+  };
+  const ckey = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const inList = (list, ch) => list.some((x) => ckey(x) === ckey(ch));
+  async function blockChannel(ch) {
+    if (!confirm(`'${ch}' 채널의 영상을 모두 막을까요?\n\n나오면 다음 영상으로 넘기거나 멈춰요. 10분 안에 모든 기기에 적용돼요.`)) return;
+    blockChannels = [...blockChannels.filter((x) => ckey(x) !== ckey(ch)), ch];
+    blockDismissed = blockDismissed.filter((x) => ckey(x) !== ckey(ch));
+    if (await saveBlockCfg({})) toast(`'${ch}' 채널을 막았어요.`);
+    renderSuspects();
+  }
+  async function dismissChannel(ch) {
+    blockDismissed = [...blockDismissed.filter((x) => ckey(x) !== ckey(ch)), ch];
+    if (await saveBlockCfg({})) toast(`'${ch}'는 다시 알리지 않을게요.`);
+    renderSuspects();
+  }
+  // 확인해 볼 채널: 아이 기기가 찾은 것 + 보호자님이 보낸 영상의 채널 (막았거나 괜찮다고 한 것은 뺌)
+  function pendingSuspects() {
+    const map = {};
+    for (const s of SEED_SUSPECTS) map[ckey(s.channel)] = { ...s, seed: true };
+    for (const d of Object.values(suspects)) {
+      if (!d.channel) continue;
+      const k = ckey(d.channel);
+      const prev = map[k];
+      const titles = String(d.titles || '').split('\n').filter(Boolean);
+      map[k] = { channel: d.channel, titles: prev ? [...new Set([...titles, ...prev.titles])] : titles,
+        reason: d.reason || '', count: Number(d.count || titles.length), lastAt: Number(d.lastAt || 0), device: d.device || '', app: d.app || '' };
+    }
+    return Object.values(map).filter((x) => !inList(blockChannels, x.channel) && !inList(blockDismissed, x.channel))
+      .sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0));
+  }
+  function renderSuspects() {
+    const list = pendingSuspects();
+    const box = $('suspectList');
+    if (box) {
+      box.replaceChildren();
+      if (!list.length) box.append(el('p', 'muted', '지금은 확인할 채널이 없어요.'));
+      for (const x of list) {
+        const d = el('div', 'susp');
+        d.append(el('div', 'nm', x.channel));
+        const meta = [x.reason, x.count ? `영상 ${x.count}개` : '', x.device, x.lastAt ? ago(x.lastAt) : ''].filter(Boolean).join(' · ');
+        d.append(el('div', 'muted', meta));
+        const ul = el('ul');
+        for (const t of x.titles.slice(0, 3)) ul.append(el('li', '', t));
+        d.append(ul);
+        const row = el('div', 'row');
+        row.style.marginTop = '0';
+        const b1 = el('button', 'sbtn danger', '채널 막기');
+        b1.onclick = () => blockChannel(x.channel);
+        const b2 = el('button', 'sbtn', '괜찮아요');
+        b2.onclick = () => dismissChannel(x.channel);
+        row.append(b1, b2);
+        d.append(row);
+        box.append(d);
+      }
+    }
+    const home = $('suspectHome');
+    if (home) {
+      show(home, list.length > 0);
+      $('suspectN').textContent = list.length ? `${list.length}개` : '';
+      $('suspectHomeText').textContent = list.slice(0, 3).map((x) => x.channel).join(', ') + (list.length > 3 ? ' …' : '');
+    }
+  }
+  $('suspectGo').onclick = () => {
+    document.querySelector('#nav button[data-tab=settings]').click();
+    setTimeout(() => $('suspectHead').scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
   };
   function renderBlockList() {
     renderChips('blockWords', blockWords, async (w) => {
-      if (!confirm(`'${w}' 단어 막기를 뺄까요?`)) return;
+      if (!confirm(`'${w}' 단어를 기준에서 뺄까요?`)) return;
       blockWords = blockWords.filter((x) => x !== w);
       if (await saveBlockCfg({})) toast('뺐어요.');
     });
     renderChips('blockChannels', blockChannels, async (w) => {
-      if (!confirm(`'${w}' 채널 막기를 뺄까요?`)) return;
+      if (!confirm(`'${w}' 채널 막기를 풀까요?`)) return;
       blockChannels = blockChannels.filter((x) => x !== w);
       if (await saveBlockCfg({})) toast('뺐어요.');
     });
@@ -648,6 +733,7 @@ async function start() {
       if (extra.length) d.append(el('div', 'muted', extra.join(' · ')));
       if (e.kind === 'speed' && e.title) d.append(titleRow(e.title, null));
       if (e.kind === 'block' && e.label) d.append(titleRow(e.label, null));
+      else if (e.kind === 'suspect' && e.title) d.append(el('div', 'muted', `영상: ${e.title}`));
       if (['burst', 'volume', 'event', 'calm', 'break'].includes(e.kind)) {
         const clip = clipFor(e);
         if (clip) {
@@ -781,6 +867,7 @@ async function start() {
       if ((e.kind === 'event' || e.kind === 'burst') && e.detail) extra.push(e.detail);
       if (e.kind === 'install' && e.label) extra.push(e.label);
       if (e.kind === 'block' && e.detail) extra.push(e.detail);
+      if (e.kind === 'suspect') extra.push(`채널: ${e.label}`, e.detail || '');
       if (extra.length) d.append(el('div', 'muted', extra.join(' · ')));
       if (e.kind === 'block' && e.label) d.append(titleRow(e.label, null));
       else if ((e.kind === 'burst' || e.kind === 'event' || e.kind === 'speed') && e.title) d.append(titleRow(e.title, null));

@@ -113,6 +113,10 @@
   .sbtn.danger { background:var(--bad-bg); color:var(--bad); }
   .wordchips { display:flex; flex-wrap:wrap; gap:6px; }
   .wchip { display:inline-flex; align-items:center; gap:2px; font-size:13px; padding:5px 6px 5px 11px; border-radius:99px; background:var(--soft); color:var(--text); }
+  .susp { padding:10px 0; border-top:1px solid var(--line, #eee); }
+  .susp:first-child { border-top:0; }
+  .susp .nm { font-weight:700; }
+  .susp ul { margin:4px 0 6px 18px; padding:0; color:var(--muted); font-size:13px; }
   .wchip button { border:0; background:none; color:var(--muted); font-size:15px; padding:0 5px; cursor:pointer; }
   .marks { display:flex; gap:6px; margin-top:8px; align-items:center; }
   .tokstate { font-size:14px; font-weight:600; padding:10px 12px; border-radius:12px; margin-top:6px; }
@@ -170,6 +174,10 @@
   <div id="app" class="hidden">
     <!-- 홈 -->
     <div data-panel="home">
+      <section class="card hidden" id="suspectHome">
+        <div class="dhead"><h2 style="margin:0">🔎 확인해 볼 채널 <span id="suspectN"></span></h2><button class="sbtn" id="suspectGo">보기</button></div>
+        <p class="muted" id="suspectHomeText" style="margin:4px 0 0"></p>
+      </section>
       <section class="card hidden" id="reportCard">
         <div class="dhead"><h2 style="margin:0">📋 오늘의 리포트</h2><span class="muted" id="reportDate"></span></div>
         <div class="rep clamp" id="reportBody"></div>
@@ -279,18 +287,22 @@
 
       <section class="card">
         <h2>막은 동영상</h2>
-        <p class="muted" style="margin-top:0">해당하는 영상이 나오면 다음 영상으로 넘기고, 넘길 수 없으면 멈춰요. 바꾸면 10분 안에 모든 기기에 적용돼요.</p>
-        <h3>시각 자극 영상 자동 막기</h3>
-        <p class="muted" style="margin:0 0 6px">제목이나 채널 이름에 이 단어가 들어 있으면 막아요. 띄어쓰기·대소문자는 상관없어요.</p>
-        <div id="blockWords" class="wordchips"></div>
-        <div class="row" style="margin-top:6px"><input id="blockWordIn" class="full" placeholder="단어 더하기 (예: g major)" style="flex:1"><button id="blockWordAdd" class="btn">더하기</button></div>
-        <h3>막는 채널</h3>
+        <p class="muted" style="margin-top:0">막은 채널·영상이 나오면 다음 영상으로 넘기고, 넘길 수 없으면 멈춰요. 바꾸면 10분 안에 모든 기기에 적용돼요.</p>
+        <h3 id="suspectHead">🔎 확인해 볼 채널</h3>
+        <p class="muted" style="margin:0 0 6px">아이가 본 영상 중 시각 자극 '이펙트' 편집 영상처럼 보이는 채널이에요. 자동으로 막지 않아요. 보고 정해 주세요.</p>
+        <div id="suspectList"></div>
+        <h3>막은 채널</h3>
         <div id="blockChannels" class="wordchips"></div>
-        <div class="row" style="margin-top:6px"><input id="blockChIn" class="full" placeholder="채널 이름 (예: Ryer Sky)" style="flex:1"><button id="blockChAdd" class="btn">더하기</button></div>
-        <div class="li"><div class="lab">제목이 날짜뿐인 영상, 'G Major'류 편집 막기<div class="muted">예: October 4, 2026 · Number g Major · U Major</div></div><label class="switch"><input type="checkbox" id="blockPatterns"><span></span></label></div>
+        <div class="row" style="margin-top:6px"><input id="blockChIn" class="full" placeholder="채널 이름 직접 넣기" style="flex:1"><button id="blockChAdd" class="btn">막기</button></div>
         <h3>막은 영상</h3>
         <div class="row" style="margin-top:0"><input id="blockTitleIn" class="full" placeholder="영상 제목 그대로 넣기" style="flex:1"><button id="blockTitleAdd" class="btn">막기</button></div>
         <div id="blockList" style="margin-top:6px"></div>
+        <details style="margin-top:12px"><summary class="muted">이상 채널을 찾는 기준</summary>
+          <p class="muted" style="margin:6px 0">제목이나 채널 이름에 이 단어가 들어 있으면 '확인해 볼 채널'로 알려 드려요 (막지는 않아요).</p>
+          <div id="blockWords" class="wordchips"></div>
+          <div class="row" style="margin-top:6px"><input id="blockWordIn" class="full" placeholder="단어 더하기 (예: g major)" style="flex:1"><button id="blockWordAdd" class="btn">더하기</button></div>
+          <div class="li"><div class="lab">제목이 날짜뿐인 영상, 'G Major'류 편집도 찾기<div class="muted">예: October 4, 2026 · Number g Major · U Major</div></div><label class="switch"><input type="checkbox" id="blockPatterns"><span></span></label></div>
+        </details>
       </section>
 
       <details class="card" id="advCard">
