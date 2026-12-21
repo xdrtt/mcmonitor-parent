@@ -677,12 +677,17 @@ async function start() {
       const b = el('button', 'sbtn on', `▶ 바로 보기 (${e.previewSec || 12}초)`);
       b.onclick = () => playPreview(e, box, b);
       row.append(b);
+    } else if (e.previewFail) {
+      row.append(el('span', 'muted', `짧은 영상을 올리지 못했어요 (${e.previewFail}). 집 와이파이에서 [저장 영상 보기]로 볼 수 있어요.`));
+    } else if (e.reason === '웃음' || e.reason === '신남') {
+      row.append(el('span', 'muted', `${e.reason} 영상은 짧은 영상으로 올리지 않아요. 집 와이파이에서 [저장 영상 보기]로 볼 수 있어요.`));
     } else {
       let st = {};
       try { st = JSON.parse(devices[e.deviceId]?.settings || '{}'); } catch (x) {}
       const age = Date.now() - Number(e.time);
       if (e.clipId && st.previewEnabled !== false && age < 3 * 86400000 && age > 0) {
-        row.append(el('span', 'muted', st.previewWifiOnly === false ? '짧은 영상 올리는 중…' : '짧은 영상: 아이 기기가 와이파이에 연결되면 올라와요'));
+        row.append(el('span', 'muted', age < 2 * 60000 ? '짧은 영상 만드는 중…'
+          : st.previewWifiOnly === false ? '짧은 영상 올리는 중…' : '짧은 영상: 아이 기기가 와이파이에 연결되면 올라와요'));
       }
     }
     const home = devices[e.deviceId]?.homeUrl;
