@@ -826,12 +826,6 @@ async function start() {
   let countDiffs = 0;
   const fields = {};
   document.querySelectorAll('[data-k]').forEach((inp) => { fields[inp.dataset.k] = inp; });
-  const PRESET_HELP = [
-    '기록과 영상만 남기고, 아무것도 바꾸지 않아요.',
-    '소리 지를 때마다 볼륨을 단계별로 줄이고, 조용해지면 서서히 되돌려요.',
-    '볼륨을 줄이고, 짧은 시간에 여러 번 지르면 쉬는 시간이 시작돼요.'
-  ];
-  const PRESET_NAME = ['기록만', '볼륨 줄이기', '+ 쉬는 시간'];
   const markDirty = (...keys) => {
     keys.forEach((k) => changed.add(k));
     dirty = changed.size > 0;
@@ -843,12 +837,6 @@ async function start() {
     inp.addEventListener('change', () => markDirty(k));
   }
 
-  function setPreset(p) {
-    fields._preset = p;
-    document.querySelectorAll('#presetSeg button').forEach((b) => b.classList.toggle('on', Number(b.dataset.p) === p));
-    $('presetHelp').textContent = PRESET_HELP[p] ?? '';
-  }
-  document.querySelectorAll('#presetSeg button').forEach((b) => b.onclick = () => { setPreset(Number(b.dataset.p)); markDirty('volEnabled', 'ivEnabled'); });
   function setSens(v) {
     const n = Number(v);
     let hit = false;
@@ -893,13 +881,13 @@ async function start() {
     const l = sortedDevices();
     return l.length ? l[0][1] : null;
   }
-  const presetOf = (cur) => (cur.ivEnabled ? 2 : cur.volEnabled ? 1 : 0);
+  // 아직 업데이트하지 않은 아이 앱은 이 항목을 모름 → 켜진 상태로 보여 주고 바꿀 수 없게
+  const NEW_KEYS = ['blockChEnabled', 'blockTitleEnabled'];
   function fmtVal(k, v) {
     if (v === undefined || v === null) return '-';
     if (typeof v === 'boolean') return v ? '켬' : '끔';
     if (k === 'volBaseMax') return Number(v) >= 100 ? '제한 없음' : `${v}%`;
     if (k === 'speedMax') return `${Number(v)}배`;
-    if (k === '_preset') return PRESET_NAME[v];
     return String(v);
   }
   const same = (k, a, b) => (k === 'speedMax' ? Math.abs(Number(a) - Number(b)) < 0.01 : a === b);
@@ -922,8 +910,6 @@ async function start() {
       const lab = fields[k].closest('.li')?.querySelector('.lab');
       if (lab) note(lab, k, vals);
     }
-    const pv = list.map(([id, s]) => [s.device || '기기', presetOf(settingsOf(id))]);
-    if (!pv.every(([, v]) => v === pv[0][1])) { n++; note($('presetDiff'), '_preset', pv); }
     return n;
   }
 
@@ -950,7 +936,14 @@ async function start() {
     try { cur = JSON.parse((s && s.settings) || '{}'); } catch (e) {}
     for (const [k, inp] of Object.entries(fields)) {
       if (k.startsWith('_')) continue;
-      if (inp.type === 'checkbox') inp.checked = !!cur[k];
+      if (NEW_KEYS.includes(k)) {
+        const old = target === 'all' ? Object.keys(devices).some((id) => settingsOf(id)?.[k] === undefined) : cur[k] === undefined;
+        inp.checked = cur[k] !== false;
+        inp.disabled = old;
+        const lab = inp.closest('.li').querySelector('.lab');
+        lab.querySelector('.needupd')?.remove();
+        if (old) lab.append(el('small', 'needupd', '아이 앱이 업데이트되면 바꿀 수 있어요'));
+      } else if (inp.type === 'checkbox') inp.checked = !!cur[k];
       else if (k === 'pin') inp.value = '';
       else if (k === 'speedMax') inp.value = String(Number(cur[k] ?? 1));
       else if (k === 'volBaseMax') {
@@ -959,7 +952,6 @@ async function start() {
         inp.value = v;
       } else inp.value = cur[k] ?? '';
     }
-    setPreset(s && s.settings ? presetOf(cur) : 1);
     setSens(cur.threshold);
     changed.clear();
     dirty = false;
@@ -979,11 +971,8 @@ async function start() {
 
   function collect() {
     const out = {};
-    const p = fields._preset ?? 1;
-    const keys = target === 'all' ? [...changed] : Object.keys(fields).filter((k) => !k.startsWith('_')).concat(['volEnabled', 'ivEnabled']);
+    const keys = target === 'all' ? [...changed] : Object.keys(fields).filter((k) => !fields[k].disabled);
     for (const k of keys) {
-      if (k === 'volEnabled') { out.volEnabled = p >= 1; continue; }
-      if (k === 'ivEnabled') { out.ivEnabled = p === 2; continue; }
       if (k === 'pin') {
         const v = fields.pin.value;
         if (v === '') continue;

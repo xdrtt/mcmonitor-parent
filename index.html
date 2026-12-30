@@ -246,13 +246,23 @@
         <p id="gotMsg" class="muted" style="margin:8px 0 0"></p>
       </section>
 
+      <section class="card" id="featCard">
+        <h2>기능 켜고 끄기</h2>
+        <p class="muted" style="margin-top:0">하나씩 따로 켜고 끌 수 있어요. 모두 꺼도 기록은 계속 남아요. 바꾼 뒤 아래 [저장하기]를 눌러 주세요.</p>
+        <h3>소리를 지르면</h3>
+        <div class="li"><div class="lab">볼륨 줄이기<small>소리 지를 때마다 줄이고, 조용해지면 되돌려요</small></div><label class="switch"><input type="checkbox" data-k="volEnabled"><span></span></label></div>
+        <div class="li"><div class="lab">쉬는 시간<small>짧은 시간에 여러 번 지르면 시작돼요</small></div><label class="switch"><input type="checkbox" data-k="ivEnabled"><span></span></label></div>
+        <h3>동영상</h3>
+        <div class="li"><div class="lab">빨리 감기 막기<small>모든 영상 앱 (음악 앱 제외)</small></div><label class="switch"><input type="checkbox" data-k="speedEnabled"><span></span></label></div>
+        <div class="li"><div class="lab">허용하는 최대 속도</div><select data-k="speedMax"><option value="1">1배</option><option value="1.25">1.25배</option><option value="1.5">1.5배</option></select></div>
+        <div class="li"><div class="lab">막은 채널 건너뛰기<small>꺼도 막은 채널 목록은 그대로 남아요</small></div><label class="switch"><input type="checkbox" data-k="blockChEnabled"><span></span></label></div>
+        <div class="li"><div class="lab">막은 영상 건너뛰기<small>꺼도 막은 영상 목록은 그대로 남아요</small></div><label class="switch"><input type="checkbox" data-k="blockTitleEnabled"><span></span></label></div>
+        <h3>볼륨</h3>
+        <div class="li"><div class="lab">평소 최대 볼륨<small>지켜보기를 꺼도 항상 지켜요</small></div><select data-k="volBaseMax"><option value="100">제한 없음</option><option value="90">90%</option><option value="80">80%</option><option value="70">70%</option><option value="60">60%</option><option value="50">50%</option></select></div>
+      </section>
+
       <section class="card">
-        <h2>소리를 지르면</h2>
-        <div class="seg" id="presetSeg">
-          <button data-p="0">기록만</button><button data-p="1">볼륨 줄이기</button><button data-p="2">+ 쉬는 시간</button>
-        </div>
-        <p class="muted" id="presetHelp" style="margin:8px 0 0"></p>
-        <div id="presetDiff"></div>
+        <h2>소리 감지</h2>
         <h3>얼마나 예민하게 들을까요?</h3>
         <div class="seg" id="sensSeg" style="margin-top:6px"><button data-s="75">둔하게</button><button data-s="60">보통</button><button data-s="45">예민하게</button></div>
         <div class="li" style="border-top:0;padding-top:10px">
@@ -266,24 +276,8 @@
       </section>
 
       <section class="card">
-        <h2>볼륨 · 동영상</h2>
-        <div class="li">
-          <div class="lab">평소 최대 볼륨<small>지켜보기를 꺼도 항상 지켜요</small></div>
-          <select data-k="volBaseMax"><option value="100">제한 없음</option><option value="90">90%</option><option value="80">80%</option><option value="70">70%</option><option value="60">60%</option><option value="50">50%</option></select>
-        </div>
-        <div class="li">
-          <div class="lab">동영상 빨리 감기 막기<small>넷플릭스·웨이브·브라우저 등 모든 영상 앱 (음악 앱 제외)</small></div>
-          <label class="switch"><input type="checkbox" data-k="speedEnabled"><span></span></label>
-        </div>
-        <div class="li">
-          <div class="lab">허용하는 최대 속도</div>
-          <select data-k="speedMax"><option value="1">1배</option><option value="1.25">1.25배</option><option value="1.5">1.5배</option></select>
-        </div>
-      </section>
-
-      <section class="card">
         <h2>막은 동영상</h2>
-        <p class="muted" style="margin-top:0">막은 채널·영상이 나오면 다음 영상으로 넘기고, 넘길 수 없으면 멈춰요. 바꾸면 10분 안에 모든 기기에 적용돼요.</p>
+        <p class="muted" style="margin-top:0">막은 채널·영상이 나오면 다음 영상으로 넘기고, 넘길 수 없으면 멈춰요. 목록을 바꾸면 10분 안에 모든 기기에 적용돼요. 건너뛰기를 켜고 끄는 건 위 '기능 켜고 끄기'에서 해요.</p>
         <h3>막은 채널</h3>
         <div id="blockChannels" class="wordchips"></div>
         <div class="row" style="margin-top:6px"><input id="blockChIn" class="full" placeholder="채널 이름 직접 넣기" style="flex:1"><button id="blockChAdd" class="btn">막기</button></div>
